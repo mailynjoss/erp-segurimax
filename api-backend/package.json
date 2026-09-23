@@ -1,0 +1,35 @@
+{
+  "name": "serlogin-erp-api",
+  "version": "2.0.0",
+  "description": "Backend SERLOGIN ERP — Inventario, Flota, Central (sin ORM)",
+  "main": "src/server.js",
+  "type": "commonjs",
+  "scripts": {
+    "dev": "nodemon src/server.js",
+    "start": "node src/server.js",
+    "migrate": "node db/migrate.js",
+    "seed": "node db/seed.js",
+    "migrate:seed": "node db/migrate.js && node db/seed.js",
+    "plano": "node db/diagramas/generar.js",
+    "plano:central": "node db/diagramas/generar_central.js",
+    "plano:word": "node db/diagramas/exportar-word.js",
+    "db:probar": "npm run db:probar:central && npm run db:probar:erp",
+    "db:probar:central": "docker exec -i serlogin_db psql -U postgres -d serlogin_central -f - < db/pruebas/integridad_central.sql",
+    "db:probar:erp": "docker exec -i serlogin_db psql -U postgres -d serlogin_erp -f - < db/pruebas/integridad.sql"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2",
+    "nodemailer": "^9.0.3",
+    "pdfkit": "^0.19.1",
+    "pg": "^8.12.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "docx": "^9.7.1",
+    "nodemon": "^3.1.4"
+  }
+}

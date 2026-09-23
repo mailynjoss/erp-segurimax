@@ -1,0 +1,22 @@
+# dependencias y compilados
+node_modules/
+dist/
+build/
+.next/
+.angular/
+
+# secretos: nunca se suben, se documentan en .env.example
+.env
+.env.*
+!.env.example
+
+# logs y temporales
+*.log
+~$*
+
+# datos locales de Claude Code (worktrees, configuración)
+.claude/
+
+# sistema operativo
+.DS_Store
+Thumbs.db

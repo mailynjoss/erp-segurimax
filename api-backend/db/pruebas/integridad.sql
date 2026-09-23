@@ -1,0 +1,335 @@
+-- Pruebas de integridad de la base de NEGOCIO (serlogin_erp): cada caso intenta una operación y comprueba
+-- que la base haga lo que debe (aceptarla, rechazarla, o no mostrar filas ajenas).
+-- Todo corre dentro de una transacción que se deshace al final: no deja datos.
+--
+--   npm run db:probar
+--
+-- Termina con error si algún caso falla. Al corregir la estructura, agrega aquí
+-- el caso que demuestra la corrección.
+
+\set ON_ERROR_STOP on
+\set QUIET on
+\pset tuples_only on
+\o /dev/null
+BEGIN;
+
+-- ── utilidades ─────────────────────────────────────────────────────────
+-- Viven en un esquema temporal que desaparece con el ROLLBACK. Los resultados
+-- se acumulan en una variable de sesión porque los casos de RLS corren con el
+-- rol serlogin_app, que no puede escribir en tablas de prueba.
+CREATE SCHEMA prueba;
+GRANT USAGE ON SCHEMA prueba TO serlogin_app;
+
+CREATE FUNCTION prueba.anotar(caso text, ok boolean, detalle text) RETURNS void LANGUAGE sql AS $$
+  SELECT set_config('prueba.lineas',
+    coalesce(current_setting('prueba.lineas', true), '')
+      || CASE WHEN ok THEN 'ok' ELSE 'FALLA' END || E'\t' || caso || E'\t' || coalesce(detalle, '') || E'\n',
+    false)
+$$;
+
+-- probar: ejecuta la sentencia y compara si se aceptó o se rechazó.
+-- patron (opcional): el rechazo debe ser por ESA razón, no por otra cualquiera.
+CREATE FUNCTION prueba.probar(caso text, esperado text, sentencia text, patron text DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql AS $$
+DECLARE obtenido text := 'acepta'; error text;
+BEGIN
+  BEGIN
+    EXECUTE sentencia;
+  EXCEPTION WHEN others THEN
+    obtenido := 'rechaza'; error := SQLERRM;
+  END;
+  PERFORM prueba.anotar(caso,
+    obtenido = esperado AND (patron IS NULL OR obtenido = 'acepta' OR error ILIKE '%' || patron || '%'),
+    CASE WHEN obtenido <> esperado THEN 'esperaba ' || esperado || coalesce(': ' || error, '')
+         WHEN patron IS NOT NULL AND obtenido = 'rechaza' AND error NOT ILIKE '%' || patron || '%'
+           THEN 'rechazó por otra razón: ' || error END);
+END $$;
+
+-- comprobar: ejecuta una consulta que devuelve true si todo está bien.
+CREATE FUNCTION prueba.comprobar(caso text, consulta text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE resultado boolean; error text;
+BEGIN
+  BEGIN
+    EXECUTE consulta INTO resultado;
+  EXCEPTION WHEN others THEN
+    resultado := false; error := SQLERRM;
+  END;
+  PERFORM prueba.anotar(caso, coalesce(resultado, false),
+    CASE WHEN NOT coalesce(resultado, false) THEN coalesce(error, 'la condición no se cumple') END);
+END $$;
+
+-- ── datos mínimos ──────────────────────────────────────────────────────
+-- Contexto: se crean los datos como SERLOGIN (org 3) y luego se actúa como la Coop A (usuario 10 = jefe).
+SELECT set_config('app.org_id','3',true), set_config('app.usuario_id','10',true);
+-- registry es la réplica de la base central; aquí se simula lo que el backend sincroniza
+INSERT INTO registry.organizacion(org_id,slug,nombre,tipo,estado) VALUES
+  (1,'a','Cooperativa A','cliente','activa'),
+  (2,'b','Cooperativa B','cliente','activa'),
+  (3,'serlogin','SERLOGIN','serlogin','activa');
+INSERT INTO registry.usuario(usuario_id,org_id,nombres,email,estado) VALUES
+  (10,1,'Jefe','jefe@a.ec','activo'),
+  (11,1,'Juan Técnico','juan@a.ec','activo'),
+  (12,1,'Ana Contadora','ana@a.ec','activo');
+INSERT INTO inventario.bodega(bodega_id,org_id,codigo,nombre,tipo) VALUES (1,1,'PRI','Bodega principal','principal');
+INSERT INTO inventario.bodega(bodega_id,org_id,codigo,nombre,tipo,responsable_id) VALUES (2,1,'MAL-JUAN','Maleta de Juan','maleta',11);
+INSERT INTO inventario.producto(producto_id,org_id,codigo,nombre) VALUES (1,1,'FIL','Filtro de aceite'),(2,1,'ACE','Aceite 20W50');
+INSERT INTO inventario.proveedor(proveedor_id,org_id,ruc,nombre) VALUES (1,1,'1790000000001','Repuestos SA');
+INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa,km_actuales,traccar_device_id) VALUES (1,1,1,'ABC-123',10000,'77');
+INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa) VALUES (3,2,1,'XYZ-9');
+INSERT INTO flota.tipo_servicio(tipo_servicio_id,codigo,nombre) VALUES (1,'cambio_aceite','Cambio de aceite');
+INSERT INTO flota.regla_mantenimiento(org_id,tipo_servicio_id,intervalo_km) VALUES (1,1,3000);
+INSERT INTO flota.conductor(conductor_id,org_id,cedula,nombre,licencia_vencimiento) VALUES (1,1,'1300000099','Pedro Chofer',current_date+365);
+SELECT setval('inventario.movimiento_movimiento_id_seq', 100), setval('flota.vehiculo_vehiculo_id_seq', 100),
+       setval('comercial.suscripcion_suscripcion_id_seq', 100), setval('inventario.orden_trabajo_orden_id_seq', 100);
+-- de aquí en adelante actuamos como la Cooperativa A (la plataforma puede saltarse reglas de maleta)
+SELECT set_config('app.org_id','1',true);
+CREATE FUNCTION prueba.stock(b int, p int) RETURNS numeric LANGUAGE sql AS $$
+  SELECT coalesce((SELECT cantidad FROM inventario.stock WHERE bodega_id=b AND producto_id=p),0) $$;
+GRANT EXECUTE ON FUNCTION prueba.stock(int,int) TO serlogin_app;
+
+
+-- ══ Estructura ═════════════════════════════════════════════════════════
+SELECT prueba.probar('otra placa ABC-123 activa en la misma org', 'rechaza',
+  $q$INSERT INTO flota.vehiculo(org_id,tipo_vehiculo_id,placa) VALUES (1,1,'ABC-123')$q$, 'uq_vehiculo_placa');
+SELECT prueba.probar('mismo device Traccar en otra org', 'acepta',
+  $q$UPDATE flota.vehiculo SET traccar_device_id='77' WHERE vehiculo_id=3$q$);
+SELECT prueba.probar('evento Traccar 500 en org A', 'acepta',
+  $q$INSERT INTO flota.alerta_rastreo(org_id,vehiculo_id,traccar_device_id,traccar_event_id,tipo,ocurrido_en) VALUES (1,1,'77','500','sos',now())$q$);
+SELECT prueba.probar('evento 500 en org B (otro servidor)', 'acepta',
+  $q$INSERT INTO flota.alerta_rastreo(org_id,vehiculo_id,traccar_device_id,traccar_event_id,tipo,ocurrido_en) VALUES (2,3,'77','500','sos',now())$q$);
+SELECT prueba.probar('evento 500 repetido en org A', 'rechaza',
+  $q$INSERT INTO flota.alerta_rastreo(org_id,vehiculo_id,traccar_device_id,traccar_event_id,tipo,ocurrido_en) VALUES (1,1,'77','500','sos',now())$q$, 'uq_alerta_traccar_event');
+SELECT prueba.probar('alerta de un GPS aún no enlazado se guarda', 'acepta',
+  $q$INSERT INTO flota.alerta_rastreo(org_id,traccar_device_id,tipo,ocurrido_en) VALUES (1,'99','sos',now())$q$);
+SELECT prueba.comprobar('token Traccar se cifra y se recupera',
+  $q$WITH i AS (INSERT INTO flota.integracion_traccar(org_id,base_url,token_cifrado)
+                VALUES (1,'https://traccar.local',pgp_sym_encrypt('secreto','clave-del-backend')) RETURNING token_cifrado)
+     SELECT pgp_sym_decrypt(token_cifrado,'clave-del-backend') = 'secreto' FROM i$q$);
+SELECT prueba.comprobar('IVA por defecto es 15 %',
+  $q$SELECT column_default = '15.00' FROM information_schema.columns
+     WHERE table_schema='clientes' AND table_name='comprobante_detalle' AND column_name='tarifa_iva'$q$);
+SELECT prueba.comprobar('la base está en hora de Ecuador', $q$SELECT current_setting('TimeZone') = 'America/Guayaquil'$q$);
+
+
+-- ══ Inventario: compra, ingreso, maleta, orden, conteo (v2.3) ═════════
+INSERT INTO inventario.compra(compra_id,org_id,proveedor_id,origen,numero_factura,fecha,subtotal,iva,total) VALUES (1,1,1,'manual','N-001',current_date,60,9,69);
+INSERT INTO inventario.compra_detalle(detalle_id,compra_id,producto_id,descripcion_proveedor,cantidad,precio_unitario,total_sin_impuesto,valor_iva) VALUES
+  (1,1,1,'FILTRO',10,4,40,6),(2,1,2,'ACEITE',4,5,20,3);
+SELECT prueba.probar('ingresar más de lo facturado', 'rechaza',
+  $q$INSERT INTO inventario.movimiento(movimiento_id,org_id,tipo,numero,bodega_destino_id,compra_id) VALUES (1,1,'ingreso','',1,1);
+     INSERT INTO inventario.movimiento_detalle(movimiento_id,producto_id,cantidad,compra_detalle_id) VALUES (1,1,12,1);
+     UPDATE inventario.movimiento SET estado='confirmado' WHERE movimiento_id=1$q$, 'por ingresar');
+SELECT prueba.probar('ingreso completo de la compra a la principal', 'acepta',
+  $q$INSERT INTO inventario.movimiento(movimiento_id,org_id,tipo,numero,bodega_destino_id,compra_id) VALUES (2,1,'ingreso','',1,1);
+     INSERT INTO inventario.movimiento_detalle(movimiento_id,producto_id,cantidad,compra_detalle_id) VALUES (2,1,10,1),(2,2,4,2);
+     UPDATE inventario.movimiento SET estado='confirmado' WHERE movimiento_id=2$q$);
+SELECT prueba.comprobar('la compra quedó recibida y el stock en 10 filtros a costo 4',
+  $q$SELECT (SELECT estado FROM inventario.compra WHERE compra_id=1)='recibida' AND prueba.stock(1,1)=10
+        AND (SELECT costo_promedio FROM inventario.producto WHERE producto_id=1)=4$q$);
+SELECT prueba.probar('editar la factura ya ingresada', 'rechaza', $q$UPDATE inventario.compra SET subtotal=1 WHERE compra_id=1$q$, 'ya tiene ingresos');
+SELECT prueba.probar('editar el kardex', 'rechaza', $q$UPDATE inventario.kardex SET cantidad=99$q$, 'libro');
+SELECT prueba.probar('escribir el stock a mano', 'rechaza',
+  $q$INSERT INTO inventario.stock(org_id,producto_id,bodega_id,cantidad) VALUES (1,1,1,-5)$q$, 'ck_stock_no_negativo');
+
+SELECT prueba.probar('orden que consume de la principal (no de una maleta)', 'rechaza',
+  $q$INSERT INTO inventario.orden_trabajo(org_id,numero,vehiculo_id,tipo_servicio_id,tecnico_id,maleta_id,km_apertura) VALUES (1,'',1,1,11,1,10500)$q$, 'maleta');
+SELECT prueba.probar('orden con kilometraje menor al del vehículo', 'rechaza',
+  $q$INSERT INTO inventario.orden_trabajo(org_id,numero,vehiculo_id,tipo_servicio_id,tecnico_id,maleta_id,km_apertura) VALUES (1,'',1,1,11,2,9000)$q$, 'kilometraje');
+INSERT INTO inventario.orden_trabajo(orden_id,org_id,numero,vehiculo_id,tipo_servicio_id,tecnico_id,maleta_id,km_apertura) VALUES (1,1,'',1,1,11,2,10500);
+INSERT INTO inventario.ot_detalle(orden_id,tipo,producto_id,cantidad) VALUES (1,'producto',1,1);
+SELECT prueba.comprobar('abrir la orden pone el vehículo en taller y la numera',
+  $q$SELECT estado='taller' AND km_actuales=10500 AND (SELECT numero FROM inventario.orden_trabajo WHERE orden_id=1) LIKE 'OT-%-00001' FROM flota.vehiculo WHERE vehiculo_id=1$q$);
+SELECT prueba.probar('segunda orden abierta del mismo vehículo', 'rechaza',
+  $q$INSERT INTO inventario.orden_trabajo(org_id,numero,vehiculo_id,tipo_servicio_id,tecnico_id,maleta_id,km_apertura) VALUES (1,'',1,1,11,2,10500)$q$, 'uq_ot_vehiculo_abierta');
+SELECT prueba.probar('cerrar la orden sin haber transferido a la maleta', 'rechaza',
+  $q$UPDATE inventario.orden_trabajo SET estado='cerrada', km_cierre=10500 WHERE orden_id=1$q$, 'Maleta de Juan');
+
+SELECT prueba.probar('transferir 3 filtros y 1 aceite a la maleta', 'acepta',
+  $q$INSERT INTO inventario.movimiento(movimiento_id,org_id,tipo,numero,bodega_origen_id,bodega_destino_id) VALUES (3,1,'transferencia','',1,2);
+     INSERT INTO inventario.movimiento_detalle(movimiento_id,producto_id,cantidad) VALUES (3,1,3),(3,2,1);
+     UPDATE inventario.movimiento SET estado='confirmado' WHERE movimiento_id=3$q$);
+SELECT prueba.comprobar('la transferencia salió de la principal y espera que Juan la confirme',
+  $q$SELECT estado='por_confirmar' AND prueba.stock(1,1)=7 AND prueba.stock(2,1)=3 FROM inventario.movimiento WHERE movimiento_id=3$q$);
+SELECT prueba.probar('el jefe intenta confirmar la maleta por Juan', 'rechaza',
+  $q$UPDATE inventario.movimiento SET estado='confirmado' WHERE movimiento_id=3$q$, 'técnico responsable');
+SELECT set_config('app.usuario_id','11',true);
+SELECT prueba.probar('Juan confirma que recibió la maleta', 'acepta', $q$UPDATE inventario.movimiento SET estado='confirmado' WHERE movimiento_id=3$q$);
+SELECT set_config('app.usuario_id','10',true);
+SELECT prueba.probar('transferir 50 filtros (solo hay 7)', 'rechaza',
+  $q$INSERT INTO inventario.movimiento(movimiento_id,org_id,tipo,numero,bodega_origen_id,bodega_destino_id) VALUES (4,1,'transferencia','',1,2);
+     INSERT INTO inventario.movimiento_detalle(movimiento_id,producto_id,cantidad) VALUES (4,1,50);
+     UPDATE inventario.movimiento SET estado='confirmado' WHERE movimiento_id=4$q$, 'Stock insuficiente');
+
+SELECT prueba.probar('cerrar la orden pidiendo 5 filtros (la maleta tiene 3)', 'rechaza',
+  $q$UPDATE inventario.ot_detalle SET cantidad=5 WHERE orden_id=1;
+     UPDATE inventario.orden_trabajo SET estado='cerrada', km_cierre=10600 WHERE orden_id=1$q$, 'Maleta de Juan: disponible 3');
+INSERT INTO inventario.ot_detalle(orden_id,tipo,producto_id,cantidad) VALUES (1,'producto',2,1);
+INSERT INTO inventario.ot_detalle(orden_id,tipo,descripcion,cantidad,costo) VALUES (1,'mano_obra','Cambio de aceite',1,5);
+SELECT prueba.probar('cerrar la orden con 1 filtro y 1 aceite', 'acepta',
+  $q$UPDATE inventario.orden_trabajo SET estado='cerrada', km_cierre=10600 WHERE orden_id=1$q$);
+SELECT prueba.comprobar('el cierre descontó de la maleta al costo real y registró el mantenimiento',
+  $q$SELECT prueba.stock(2,1)=2 AND prueba.stock(2,2)=0
+        AND (SELECT costo FROM inventario.ot_detalle WHERE orden_id=1 AND producto_id=1)=4
+        AND (SELECT estado||km_actuales FROM flota.vehiculo WHERE vehiculo_id=1)='operativo10600'
+        AND (SELECT proximo_km FROM flota.mantenimiento_ejecutado WHERE orden_id=1)=13600$q$);
+SELECT prueba.probar('editar una línea de la orden cerrada', 'rechaza',
+  $q$UPDATE inventario.ot_detalle SET cantidad=9 WHERE orden_id=1 AND producto_id=1$q$, 'cerrada');
+SELECT prueba.probar('anular la orden cerrada', 'acepta', $q$UPDATE inventario.orden_trabajo SET estado='anulada' WHERE orden_id=1$q$);
+SELECT prueba.comprobar('anular devolvió los repuestos a la maleta', $q$SELECT prueba.stock(2,1)=3 AND prueba.stock(2,2)=1$q$);
+SELECT prueba.probar('devolver lo no usado a la principal', 'acepta',
+  $q$INSERT INTO inventario.movimiento(movimiento_id,org_id,tipo,numero,bodega_origen_id,bodega_destino_id) VALUES (5,1,'transferencia','',2,1);
+     INSERT INTO inventario.movimiento_detalle(movimiento_id,producto_id,cantidad) VALUES (5,1,3);
+     UPDATE inventario.movimiento SET estado='confirmado' WHERE movimiento_id=5$q$);
+
+INSERT INTO inventario.conteo(conteo_id,org_id,bodega_id,numero) VALUES (1,1,1,'');
+SELECT prueba.comprobar('el conteo cargó el stock del sistema',
+  $q$SELECT count(*)=2 AND max(cantidad_sistema) FILTER (WHERE producto_id=1)=10 FROM inventario.conteo_detalle WHERE conteo_id=1$q$);
+SELECT prueba.probar('mover stock con la bodega en conteo', 'rechaza',
+  $q$INSERT INTO inventario.movimiento(movimiento_id,org_id,tipo,numero,bodega_origen_id) VALUES (6,1,'egreso','',1);
+     INSERT INTO inventario.movimiento_detalle(movimiento_id,producto_id,cantidad) VALUES (6,1,1);
+     UPDATE inventario.movimiento SET estado='confirmado' WHERE movimiento_id=6$q$, 'conteo físico');
+UPDATE inventario.conteo_detalle SET cantidad_contada = CASE WHEN producto_id=1 THEN 9 ELSE cantidad_sistema END WHERE conteo_id=1;
+SELECT prueba.probar('cerrar el conteo con una diferencia sin explicar', 'rechaza',
+  $q$UPDATE inventario.conteo SET estado='contado' WHERE conteo_id=1$q$, 'sin observación');
+UPDATE inventario.conteo_detalle SET observacion='Un filtro dañado' WHERE conteo_id=1 AND producto_id=1;
+SELECT prueba.probar('cerrar el conteo con la observación', 'acepta', $q$UPDATE inventario.conteo SET estado='contado' WHERE conteo_id=1$q$);
+SELECT prueba.probar('quien contó intenta aprobar', 'rechaza', $q$UPDATE inventario.conteo SET estado='aprobado' WHERE conteo_id=1$q$, 'persona distinta');
+SELECT set_config('app.usuario_id','12',true);
+SELECT prueba.probar('otra persona aprueba el conteo', 'acepta', $q$UPDATE inventario.conteo SET estado='aprobado' WHERE conteo_id=1$q$);
+SELECT set_config('app.usuario_id','10',true);
+SELECT prueba.comprobar('la aprobación generó el ajuste y el stock quedó en 9',
+  $q$SELECT prueba.stock(1,1)=9 AND (SELECT estado FROM inventario.movimiento WHERE conteo_id=1)='confirmado'$q$);
+
+
+-- ══ Flota ═════════════════════════════════════════════════════════════
+SELECT prueba.probar('tanqueada con kilometraje menor al último', 'rechaza',
+  $q$INSERT INTO flota.llenado_combustible(org_id,vehiculo_id,km_actual,galones,costo_total) VALUES (1,1,9000,2,5)$q$, 'kilometraje');
+SELECT prueba.probar('tanqueada km 10700', 'acepta',
+  $q$INSERT INTO flota.llenado_combustible(org_id,vehiculo_id,km_actual,galones,costo_total) VALUES (1,1,10700,2,5)$q$);
+UPDATE flota.conductor SET licencia_vencimiento = current_date - 1 WHERE conductor_id=1;
+SELECT prueba.probar('asignar vehículo a conductor con licencia vencida', 'rechaza',
+  $q$INSERT INTO flota.asignacion_vehiculo(org_id,vehiculo_id,conductor_id,fecha_inicio) VALUES (1,1,1,current_date)$q$, 'licencia vencida');
+UPDATE flota.conductor SET licencia_vencimiento = current_date + 365 WHERE conductor_id=1;
+SELECT prueba.probar('asignar con licencia vigente', 'acepta',
+  $q$INSERT INTO flota.asignacion_vehiculo(org_id,vehiculo_id,conductor_id,fecha_inicio) VALUES (1,1,1,current_date)$q$);
+SELECT prueba.probar('segunda asignación solapada del mismo vehículo', 'rechaza',
+  $q$INSERT INTO flota.asignacion_vehiculo(org_id,vehiculo_id,fecha_inicio) VALUES (1,1,current_date+1)$q$, 'ex_asignacion_vehiculo_solape');
+SELECT prueba.probar('dar de baja un vehículo con asignación vigente', 'rechaza',
+  $q$UPDATE flota.vehiculo SET estado='baja', deleted_at=now() WHERE vehiculo_id=1$q$, 'asignación vigente');
+SELECT prueba.probar('dar de baja y reusar la placa', 'acepta',
+  $q$UPDATE flota.asignacion_vehiculo SET fecha_fin=current_date WHERE vehiculo_id=1;
+     UPDATE flota.vehiculo SET estado='baja', deleted_at=now() WHERE vehiculo_id=1;
+     INSERT INTO flota.vehiculo(org_id,tipo_vehiculo_id,placa,traccar_device_id) VALUES (1,1,'ABC-123','77')$q$);
+SELECT prueba.probar('usar un vehículo dado de baja', 'rechaza',
+  $q$INSERT INTO flota.llenado_combustible(org_id,vehiculo_id,km_actual,galones,costo_total) VALUES (1,1,10800,2,5)$q$, 'dado de baja');
+
+
+-- ══ Facturación, numeración, incidentes, auditoría ════════════════════
+INSERT INTO comercial.plan(plan_id,codigo,nombre,precio) VALUES (1,'base','Base',100);
+INSERT INTO comercial.suscripcion(suscripcion_id,org_id,plan_id,precio_snapshot,inicio) VALUES (1,1,1,100,'2026-01-01');
+SELECT prueba.probar('segunda suscripción vigente solapada', 'rechaza',
+  $q$INSERT INTO comercial.suscripcion(org_id,plan_id,precio_snapshot,inicio) VALUES (1,1,100,'2026-06-01')$q$, 'ex_suscripcion_solape');
+INSERT INTO comercial.factura_serlogin(factura_id,org_id,suscripcion_id,numero,subtotal,iva) VALUES (1,1,1,'',100,15);
+SELECT prueba.comprobar('la factura se numeró sola', $q$SELECT numero='FS-00000001' FROM comercial.factura_serlogin WHERE factura_id=1$q$);
+SELECT prueba.probar('pago mayor que la factura', 'rechaza', $q$INSERT INTO comercial.pago(factura_id,monto,metodo) VALUES (1,200,'efectivo')$q$, 'suma pagos');
+SELECT prueba.probar('pago parcial y pago final', 'acepta',
+  $q$INSERT INTO comercial.pago(factura_id,monto,metodo) VALUES (1,100,'efectivo'),(1,15,'efectivo')$q$);
+SELECT prueba.comprobar('la factura quedó pagada con fecha', $q$SELECT estado='pagada' AND fecha_pago IS NOT NULL FROM comercial.factura_serlogin WHERE factura_id=1$q$);
+
+INSERT INTO clientes.cliente(cliente_id,org_id,ruc,razon_social) VALUES (1,1,'1390000000001','COAC Calceta');
+INSERT INTO clientes.comprobante(comprobante_id,org_id,cliente_id,tipo,establecimiento,punto_emision,secuencial,subtotal,iva,total) VALUES (1,1,1,'factura','001','001','',100,15,115);
+INSERT INTO clientes.comprobante_detalle(comprobante_id,concepto,cantidad,precio_unitario,tarifa_iva) VALUES (1,'Servicio',1,100,15);
+SELECT prueba.comprobar('secuencial SRI asignado', $q$SELECT secuencial='000000001' FROM clientes.comprobante WHERE comprobante_id=1$q$);
+UPDATE clientes.comprobante SET estado='emitido' WHERE comprobante_id=1;
+SELECT prueba.probar('cambiar el total de un comprobante emitido', 'rechaza',
+  $q$UPDATE clientes.comprobante SET subtotal=50, total=65 WHERE comprobante_id=1$q$, 'ya fue emitido');
+SELECT prueba.probar('cobrar antes de la autorización del SRI', 'rechaza',
+  $q$INSERT INTO clientes.pago_cliente(comprobante_id,monto,metodo) VALUES (1,50,'efectivo')$q$, 'autorizada');
+UPDATE clientes.comprobante SET estado='autorizado', numero_autorizacion=repeat('1',49) WHERE comprobante_id=1;
+SELECT prueba.probar('retención 1 % renta + pago del resto', 'acepta',
+  $q$INSERT INTO clientes.retencion(comprobante_id,tipo,porcentaje,base_imponible,valor_retenido,fecha) VALUES (1,'renta',1,100,1,current_date);
+     INSERT INTO clientes.pago_cliente(comprobante_id,monto,metodo) VALUES (1,114,'transferencia')$q$);
+SELECT prueba.comprobar('el comprobante quedó pagado', $q$SELECT estado='pagado' FROM clientes.comprobante WHERE comprobante_id=1$q$);
+SELECT prueba.probar('anular un comprobante cobrado', 'rechaza', $q$UPDATE clientes.comprobante SET estado='anulado' WHERE comprobante_id=1$q$, 'nota de crédito');
+
+SELECT prueba.probar('incidente de A apuntando a un vehículo de B', 'rechaza',
+  $q$INSERT INTO incidentes.incidente(org_id,codigo,vehiculo_id,tipo) VALUES (1,'',3,'robo')$q$, 'fk_incidente_vehiculo_id_org');
+SELECT prueba.probar('asignar a una moto de A un conductor de B', 'rechaza',
+  $q$INSERT INTO flota.conductor(conductor_id,org_id,cedula,nombre,licencia_vencimiento) VALUES (2,2,'1300000088','Chofer B',current_date+365);
+     INSERT INTO flota.asignacion_vehiculo(org_id,vehiculo_id,conductor_id,fecha_inicio) VALUES (1,(SELECT max(vehiculo_id) FROM flota.vehiculo WHERE org_id=1),2,current_date+10)$q$, 'fk_asignacion_vehiculo_conductor_id_org');
+INSERT INTO incidentes.incidente(incidente_id,org_id,codigo,tipo) VALUES (1,1,'','robo');
+SELECT prueba.comprobar('el incidente se codificó solo', $q$SELECT codigo LIKE 'INC-%-0001' FROM incidentes.incidente WHERE incidente_id=1$q$);
+SELECT prueba.probar('cerrar incidente sin fecha de cierre', 'rechaza',
+  $q$UPDATE incidentes.incidente SET estado='cerrado' WHERE incidente_id=1$q$, 'ck_incidente_cierre');
+SELECT prueba.comprobar('la auditoría registra quién cambió qué',
+  $q$SELECT count(*) > 0 FROM comun.audit_log WHERE entidad='inventario.orden_trabajo' AND accion='update' AND usuario_id=10$q$);
+
+
+-- ══ RLS: aislamiento entre organizaciones ═════════════════════════════
+SELECT prueba.comprobar('RLS: todas las tablas la tienen activada y forzada',
+  $q$SELECT count(*) = 0 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.relkind = 'r' AND n.nspname IN ('registry','comun','comercial','clientes','inventario','flota','incidentes')
+       AND NOT (c.relrowsecurity AND c.relforcerowsecurity)$q$);
+SELECT prueba.comprobar('RLS: ninguna tabla quedó sin política',
+  $q$SELECT count(*) = 0 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.relkind = 'r' AND n.nspname IN ('registry','comun','comercial','clientes','inventario','flota','incidentes')
+       AND NOT EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = n.nspname AND p.tablename = c.relname)$q$);
+SELECT prueba.comprobar('RLS: la app no es superusuario ni puede saltarse RLS',
+  $q$SELECT NOT rolsuper AND NOT rolbypassrls FROM pg_roles WHERE rolname = 'serlogin_app'$q$);
+INSERT INTO flota.vehiculo_documento(vehiculo_id,tipo_documento_id) VALUES (3,1);   -- documento de un vehículo de B
+
+-- desde aquí, como el backend
+SET LOCAL ROLE serlogin_app;
+SELECT set_config('app.org_id', '', true), set_config('app.usuario_id', '', true);
+SELECT prueba.comprobar('RLS: sin organización declarada no se ve ningún vehículo', $q$SELECT count(*) = 0 FROM flota.vehiculo$q$);
+SELECT prueba.comprobar('RLS: los catálogos se leen sin organización', $q$SELECT count(*) > 0 FROM flota.tipo_vehiculo$q$);
+
+-- como Cooperativa A
+SELECT set_config('app.org_id', '1', true), set_config('app.usuario_id', '10', true);
+SELECT prueba.comprobar('RLS: A ve solo sus vehículos', $q$SELECT count(*) > 0 AND bool_and(org_id = 1) FROM flota.vehiculo$q$);
+SELECT prueba.comprobar('RLS: A no ve las alertas de B', $q$SELECT bool_and(org_id = 1) FROM flota.alerta_rastreo$q$);
+SELECT prueba.comprobar('RLS: A no ve los documentos de un vehículo de B', $q$SELECT count(*) = 0 FROM flota.vehiculo_documento$q$);
+SELECT prueba.probar('RLS: A no puede crear un vehículo en B', 'rechaza',
+  $q$INSERT INTO flota.vehiculo(org_id,tipo_vehiculo_id,placa) VALUES (2,1,'HACK-1')$q$, 'row-level security');
+SELECT prueba.probar('RLS: A no puede colgar un documento a un vehículo de B', 'rechaza',
+  $q$INSERT INTO flota.vehiculo_documento(vehiculo_id,tipo_documento_id) VALUES (3,1)$q$, 'row-level security');
+SELECT prueba.comprobar('RLS: A no puede convertirse en plataforma',
+  $q$WITH u AS (UPDATE registry.organizacion SET tipo = 'serlogin' WHERE org_id = 1 RETURNING 1) SELECT (SELECT count(*) FROM u) = 0$q$);
+SELECT prueba.probar('RLS: A no puede inventarse un usuario en la réplica', 'rechaza',
+  $q$INSERT INTO registry.usuario(usuario_id,org_id,nombres,email,estado) VALUES (99,1,'Falso','falso@a.ec','activo')$q$, 'row-level security');
+SELECT prueba.comprobar('RLS: A ve la factura que SERLOGIN le emitió', $q$SELECT count(*) = 1 FROM comercial.factura_serlogin$q$);
+SELECT prueba.probar('RLS: A no puede registrarse un pago', 'rechaza',
+  $q$INSERT INTO comercial.pago(factura_id,monto,metodo) VALUES (1,1,'efectivo')$q$, 'row-level security');
+SELECT prueba.probar('RLS: la app no puede borrar la auditoría', 'rechaza', $q$DELETE FROM comun.audit_log$q$, 'permission denied');
+SELECT prueba.probar('RLS: la app no puede escribir el kardex ni el stock', 'rechaza',
+  $q$UPDATE inventario.stock SET cantidad = 999$q$, 'permission denied');
+SELECT prueba.probar('RLS: la app sí mueve stock a través de un movimiento', 'acepta',
+  $q$INSERT INTO inventario.movimiento(movimiento_id,org_id,tipo,numero,bodega_origen_id) VALUES (7,1,'egreso','',1);
+     INSERT INTO inventario.movimiento_detalle(movimiento_id,producto_id,cantidad) VALUES (7,1,1);
+     UPDATE inventario.movimiento SET estado='confirmado' WHERE movimiento_id=7$q$);
+SELECT prueba.comprobar('RLS: el egreso descontó y quedó en el kardex', $q$SELECT prueba.stock(1,1)=8 AND (SELECT count(*) FROM inventario.kardex WHERE movimiento_id=7)=1$q$);
+
+-- como SERLOGIN
+SELECT set_config('app.org_id', '3', true);
+SELECT prueba.comprobar('RLS: SERLOGIN ve los vehículos de todas las organizaciones', $q$SELECT count(DISTINCT org_id) = 2 FROM flota.vehiculo$q$);
+
+RESET ROLE;
+
+
+-- ── resultado ──────────────────────────────────────────────────────────
+\o
+SELECT CASE split_part(l, E'\t', 1) WHEN 'ok' THEN '  ok     ' ELSE '  FALLA  ' END
+       || split_part(l, E'\t', 2)
+       || CASE WHEN split_part(l, E'\t', 3) <> '' THEN '  (' || split_part(l, E'\t', 3) || ')' ELSE '' END
+FROM unnest(string_to_array(rtrim(current_setting('prueba.lineas'), E'\n'), E'\n')) AS l;
+
+SELECT count(*) FILTER (WHERE l LIKE 'ok' || E'\t' || '%') || ' de ' || count(*) || ' casos correctos'
+FROM unnest(string_to_array(rtrim(current_setting('prueba.lineas'), E'\n'), E'\n')) AS l;
+
+DO $$ BEGIN
+  IF current_setting('prueba.lineas') LIKE '%FALLA' || E'\t' || '%' THEN
+    RAISE EXCEPTION 'hay casos de integridad que fallan';
+  END IF;
+END $$;
+
+ROLLBACK;
