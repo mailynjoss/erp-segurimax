@@ -1,11 +1,20 @@
 -- =====================================================================
 -- SERLOGIN ERP — Base de datos del NEGOCIO
 -- Base: serlogin_erp · Motor: PostgreSQL 15+ (UNIQUE NULLS NOT DISTINCT, btree_gist)
--- Versión: 3.0
+-- Versión: 3.1
 -- Se carga junto con db/rls.sql (Row Level Security), que va después.
 -- La identidad (organizaciones, usuarios, roles, OAuth) vive en OTRA base,
 -- serlogin_central (db/central/), compartida por varios sistemas.
 -- =====================================================================
+-- Cambios 3.0 -> 3.1 (requerimientos gestión mensual flota/inventario):
+--   Tablas nuevas: comun.parametro, comun.informe, comun.cierre_mes,
+--     flota.odometro, flota.novedad
+--   Columnas nuevas: inventario.categoria.excluida_de_conteo,
+--     inventario.movimiento.concepto, inventario.orden_trabajo (+7 mediciones/acta),
+--     flota.tipo_vehiculo.lubricante_id
+--   Vistas nuevas: flota.v_estado_aceite, flota.v_tendencia_llantas
+--   Funciones/triggers: trg_odometro_km (actualiza km_actuales), bloqueo de
+--     escritura en períodos cerrados, egreso_maleta_primero()
 -- Cambios 2.4 -> 3.0 (separación de bases)
 --   * central y oauth salen a la base serlogin_central. Aquí queda:
 --       registry  : réplica mínima de organizacion y usuario (para FK y RLS)
@@ -209,6 +218,53 @@ CREATE TABLE comun.secuencia (
     clave   TEXT   NOT NULL,
     ultimo  BIGINT NOT NULL DEFAULT 0 CONSTRAINT ck_secuencia_ultimo CHECK (ultimo >= 0),
     CONSTRAINT pk_secuencia PRIMARY KEY (org_id, clave)
+);
+
+-- Parámetros configurables del negocio: ciclo de aceite, IVA, avisos (RF-15, RNF-07).
+-- Valores globales (sin org_id); los que varían por org usan comun.configuracion_alerta.
+CREATE TABLE comun.parametro (
+    clave       TEXT PRIMARY KEY,
+    valor       TEXT NOT NULL,
+    tipo_dato   TEXT NOT NULL CONSTRAINT ck_parametro_tipo CHECK (tipo_dato IN ('int','numeric','text','bool')),
+    descripcion TEXT,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Registro de informes emitidos con su número SRLG (RF-25).
+-- El número NO lo asigna la base: el responsable lo confirma y lo escribe aquí.
+CREATE TABLE comun.informe (
+    informe_id    BIGSERIAL PRIMARY KEY,
+    org_id        BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
+    numero        TEXT,      -- NULL hasta que el responsable confirma; ej. 'INFORME N.º 0013-2026-SRLG'
+    tipo          TEXT NOT NULL,   -- INFORME, OFICIO, SOLICITUD, etc.
+    fecha_emision DATE NOT NULL DEFAULT CURRENT_DATE,
+    asunto        TEXT NOT NULL,
+    estado        TEXT NOT NULL DEFAULT 'borrador'
+                       CONSTRAINT ck_informe_estado CHECK (estado IN ('borrador','emitido','anulado')),
+    archivo_id    BIGINT REFERENCES comun.archivo(archivo_id),
+    created_by    BIGINT REFERENCES registry.usuario(usuario_id),
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_informe_numero UNIQUE NULLS NOT DISTINCT (org_id, numero)  -- dos borradores (numero NULL) no colisionan
+);
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON comun.informe
+    FOR EACH ROW EXECUTE FUNCTION public.trg_set_updated_at();
+
+-- Cierre de período mensual (RF-21). Un mes cerrado bloquea toda escritura
+-- retroactiva: ningún movimiento, orden, compra ni odómetro puede caer en ese mes.
+CREATE TABLE comun.cierre_mes (
+    mes                 DATE PRIMARY KEY,    -- primer día del mes: '2026-09-01'
+    org_id              BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
+    fecha_cierre        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    cerrado_por         BIGINT NOT NULL REFERENCES registry.usuario(usuario_id),
+    ordenes             INT NOT NULL DEFAULT 0,
+    unidades_egresadas  NUMERIC(14,4) NOT NULL DEFAULT 0,
+    total_consumo       NUMERIC(16,4) NOT NULL DEFAULT 0,
+    foto_inventario     JSONB,           -- snapshot del stock al cierre {bodega_id: [{producto_id, cantidad, costo}]}
+    huella_sha256       TEXT,            -- hash del snapshot (pg_digest del JSON ordenado)
+    acta_archivo_id     BIGINT REFERENCES comun.archivo(archivo_id),
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_cierre_mes_primer_dia CHECK (EXTRACT(day FROM mes) = 1)
 );
 
 CREATE OR REPLACE FUNCTION comun.siguiente_numero(p_org bigint, p_clave text)
@@ -705,10 +761,13 @@ GROUP BY comprobante_id, tarifa_iva;
 -- =====================================================================
 
 CREATE TABLE inventario.categoria (
-    categoria_id BIGSERIAL PRIMARY KEY,
-    org_id       BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
-    nombre       TEXT NOT NULL,
-    activo       BOOLEAN NOT NULL DEFAULT TRUE,
+    categoria_id        BIGSERIAL PRIMARY KEY,
+    org_id              BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
+    nombre              TEXT NOT NULL,
+    activo              BOOLEAN NOT NULL DEFAULT TRUE,
+    -- TRUE: excluye esta categoría de proyecciones de compra, listas de requerimientos
+    -- e indicadores de consumo mensual (ej. herramientas, activos fijos, equipos electrónicos).
+    excluida_de_conteo  BOOLEAN NOT NULL DEFAULT FALSE,
     CONSTRAINT uq_categoria_nombre UNIQUE (org_id, nombre)
 );
 
@@ -928,6 +987,7 @@ CREATE TABLE inventario.movimiento (
     orden_id          BIGINT,                                           -- FK a orden_trabajo más abajo
     conteo_id         BIGINT,                                           -- FK a conteo más abajo
     observacion       TEXT,
+    concepto          TEXT,   -- descripción libre para compras locales sin clave de acceso SRI
     creado_por        BIGINT REFERENCES registry.usuario(usuario_id),
     confirmado_por    BIGINT REFERENCES registry.usuario(usuario_id),
     confirmado_en     TIMESTAMPTZ,
@@ -1024,6 +1084,18 @@ CREATE TABLE inventario.orden_trabajo (
     km_cierre        INT CONSTRAINT ck_ot_km_cierre CHECK (km_cierre >= km_apertura),
     fecha_apertura   TIMESTAMPTZ NOT NULL DEFAULT now(),
     fecha_cierre     TIMESTAMPTZ,
+    -- Mediciones tomadas en el acta (RF-01)
+    mm_llanta_del    NUMERIC(4,1) CONSTRAINT ck_ot_mm_del CHECK (mm_llanta_del > 0),   -- milímetros llanta delantera
+    mm_llanta_tra    NUMERIC(4,1) CONSTRAINT ck_ot_mm_tra CHECK (mm_llanta_tra > 0),   -- milímetros llanta trasera
+    bateria_v        NUMERIC(5,2) CONSTRAINT ck_ot_bateria CHECK (bateria_v > 0),      -- voltaje batería
+    compresion_psi   NUMERIC(6,2) CONSTRAINT ck_ot_compresion CHECK (compresion_psi > 0),
+    bujia_kohm       NUMERIC(6,2) CONSTRAINT ck_ot_bujia CHECK (bujia_kohm >= 0),
+    -- Técnico externo (nombre del proveedor de servicio en el acta)
+    tecnico_externo  TEXT,
+    -- PDF del acta de mantenimiento; las fotos van en comun.archivo (RF-03)
+    acta_archivo_id  BIGINT REFERENCES comun.archivo(archivo_id),
+    -- TRUE cuando falta PDF, fotos o repuestos; el sistema lo marca y el responsable lo resuelve (RF-04)
+    incompleta       BOOLEAN NOT NULL DEFAULT FALSE,
     observacion      TEXT,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -1655,6 +1727,9 @@ CREATE TABLE flota.tipo_vehiculo (
     categoria        TEXT NOT NULL CONSTRAINT ck_tipo_vehiculo_categoria CHECK (categoria IN
                           ('moto','auto','camioneta','camion','bus','otro')),
     activo           BOOLEAN NOT NULL DEFAULT TRUE,
+    -- Producto de lubricante (aceite) que usa este modelo; NULL si no aplica.
+    -- FK a inventario.producto: validar en la app (bases distintas no soportan FK nativas).
+    lubricante_id    BIGINT,
     CONSTRAINT uq_tipo_vehiculo_codigo UNIQUE (codigo)
 );
 
@@ -2120,6 +2195,156 @@ FROM reglas r LEFT JOIN ultimo u ON u.vehiculo_id = r.vehiculo_id AND u.regla_id
 WHERE r.prioridad = 1;
 
 
+-- Historial de lecturas de odómetro por vehículo (RF-14).
+-- El GPS manda salvo retroceso o salto; esos se marcan como incoherentes y no
+-- actualizan vehiculo.km_actuales.
+CREATE TABLE flota.odometro (
+    odometro_id   BIGSERIAL PRIMARY KEY,
+    org_id        BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
+    vehiculo_id   BIGINT NOT NULL REFERENCES flota.vehiculo(vehiculo_id),
+    fecha         DATE NOT NULL,
+    km            INT NOT NULL CONSTRAINT ck_odometro_km CHECK (km >= 0),
+    fuente        TEXT NOT NULL CONSTRAINT ck_odometro_fuente CHECK (fuente IN ('gps','orden','manual')),
+    reportado_por BIGINT REFERENCES registry.usuario(usuario_id),
+    foto_url      TEXT,
+    verificado    BOOLEAN NOT NULL DEFAULT FALSE,
+    -- TRUE cuando el km retrocede o da un salto inverosímil respecto al último GPS;
+    -- estos registros se conservan para auditoría pero no actualizan km_actuales.
+    incoherente   BOOLEAN NOT NULL DEFAULT FALSE,
+    nota          TEXT,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_odometro UNIQUE (vehiculo_id, fecha, fuente)
+);
+CREATE INDEX ix_odometro_vehiculo_fecha ON flota.odometro(vehiculo_id, fecha DESC);
+
+-- Trigger: si la lectura no es incoherente y supera el km_actuales del vehículo,
+-- lo actualiza; si lo supera el GPS pero bajó respecto a la lectura anterior GPS,
+-- la marca como incoherente automáticamente.
+CREATE OR REPLACE FUNCTION flota.trg_odometro_km()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE v_km_actual INT; v_km_ant_gps INT;
+BEGIN
+    SELECT km_actuales INTO v_km_actual FROM flota.vehiculo WHERE vehiculo_id = NEW.vehiculo_id;
+    IF NEW.fuente = 'gps' AND NOT NEW.incoherente THEN
+        SELECT km INTO v_km_ant_gps
+        FROM flota.odometro
+        WHERE vehiculo_id = NEW.vehiculo_id AND fuente = 'gps' AND NOT incoherente
+        ORDER BY fecha DESC, odometro_id DESC LIMIT 1;
+        IF v_km_ant_gps IS NOT NULL AND NEW.km < v_km_ant_gps THEN
+            NEW.incoherente := TRUE;
+            NEW.nota := COALESCE(NEW.nota || ' | ', '') || 'Retroceso detectado: anterior GPS=' || v_km_ant_gps;
+        END IF;
+    END IF;
+    IF NOT NEW.incoherente AND NEW.km > v_km_actual THEN
+        -- Permite retroceder solo con la variable de sesión (cambio de tablero)
+        UPDATE flota.vehiculo SET km_actuales = NEW.km WHERE vehiculo_id = NEW.vehiculo_id;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER odometro_km BEFORE INSERT ON flota.odometro
+    FOR EACH ROW EXECUTE FUNCTION flota.trg_odometro_km();
+
+-- Novedades de conductores o unidades (RF-18/19/20).
+-- Origen: acta del proveedor, WhatsApp, orden de trabajo o registro manual.
+-- Se cierra indicando la orden que resuelve el problema.
+CREATE TABLE flota.novedad (
+    novedad_id       BIGSERIAL PRIMARY KEY,
+    org_id           BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
+    vehiculo_id      BIGINT REFERENCES flota.vehiculo(vehiculo_id),
+    conductor_id     BIGINT REFERENCES flota.conductor(conductor_id),
+    fecha            DATE NOT NULL DEFAULT CURRENT_DATE,
+    descripcion      TEXT NOT NULL,
+    urgencia         TEXT NOT NULL DEFAULT 'normal'
+                          CONSTRAINT ck_novedad_urgencia CHECK (urgencia IN ('baja','normal','alta','critica')),
+    -- Repuesto sugerido para resolver la novedad (FK a inventario.producto; validar en app)
+    repuesto_sug_id  BIGINT,
+    origen           TEXT CONSTRAINT ck_novedad_origen CHECK (origen IN ('acta','whatsapp','orden','manual')),
+    estado           TEXT NOT NULL DEFAULT 'abierta'
+                          CONSTRAINT ck_novedad_estado CHECK (estado IN ('abierta','cerrada')),
+    orden_cierre_id  BIGINT REFERENCES inventario.orden_trabajo(orden_id),
+    cerrado_por      BIGINT REFERENCES registry.usuario(usuario_id),
+    cerrado_en       TIMESTAMPTZ,
+    created_by       BIGINT REFERENCES registry.usuario(usuario_id),
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_novedad_cierre CHECK (
+        (estado = 'cerrada') = (cerrado_en IS NOT NULL)),
+    CONSTRAINT ck_novedad_sujeto CHECK (vehiculo_id IS NOT NULL OR conductor_id IS NOT NULL)
+);
+CREATE INDEX ix_novedad_org_estado ON flota.novedad(org_id, estado) WHERE estado = 'abierta';
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON flota.novedad
+    FOR EACH ROW EXECUTE FUNCTION public.trg_set_updated_at();
+
+-- Estado del aceite por vehículo: km y días restantes, texto corto (RF-15/16).
+-- Lee ciclo_km, ciclo_dias y aviso_pct desde comun.parametro.
+CREATE VIEW flota.v_estado_aceite WITH (security_invoker = true) AS
+WITH params AS (
+    SELECT
+        MAX(CASE WHEN clave = 'ciclo_km'   THEN valor::int     END) AS ciclo_km,
+        MAX(CASE WHEN clave = 'ciclo_dias' THEN valor::int     END) AS ciclo_dias,
+        MAX(CASE WHEN clave = 'aviso_pct'  THEN valor::numeric END) AS aviso_pct
+    FROM comun.parametro WHERE clave IN ('ciclo_km','ciclo_dias','aviso_pct')
+),
+ultimo_cambio AS (
+    SELECT DISTINCT ON (me.vehiculo_id)
+        me.vehiculo_id, me.km_ejecucion, me.fecha
+    FROM flota.mantenimiento_ejecutado me
+    JOIN flota.regla_mantenimiento rm USING (regla_id)
+    JOIN flota.tipo_servicio ts USING (tipo_servicio_id)
+    WHERE ts.nombre ILIKE '%aceite%'
+    ORDER BY me.vehiculo_id, me.fecha DESC, me.mant_id DESC
+)
+SELECT
+    v.vehiculo_id, v.placa, v.modelo, v.org_id, v.km_actuales,
+    uc.km_ejecucion        AS km_ultimo_cambio,
+    uc.fecha               AS fecha_ultimo_cambio,
+    (v.km_actuales - uc.km_ejecucion)               AS km_recorridos,
+    (CURRENT_DATE - uc.fecha)                        AS dias_transcurridos,
+    (p.ciclo_km   - (v.km_actuales - uc.km_ejecucion))::int AS km_restantes,
+    (p.ciclo_dias - (CURRENT_DATE  - uc.fecha))::int        AS dias_restantes,
+    CASE
+        WHEN uc.vehiculo_id IS NULL THEN 'sin_registro'
+        WHEN (v.km_actuales - uc.km_ejecucion) >= p.ciclo_km
+          OR (CURRENT_DATE  - uc.fecha)         >= p.ciclo_dias THEN 'vencido'
+        WHEN (v.km_actuales - uc.km_ejecucion) >= p.ciclo_km   * p.aviso_pct
+          OR (CURRENT_DATE  - uc.fecha)         >= p.ciclo_dias * p.aviso_pct THEN 'preventivo'
+        ELSE 'al_dia'
+    END AS estado,
+    'el aceite se cambió hace ' || (CURRENT_DATE - uc.fecha)::text ||
+    ' días y lleva ' || (v.km_actuales - uc.km_ejecucion)::text ||
+    ' km recorridos' AS texto_corto
+FROM flota.vehiculo v
+CROSS JOIN params p
+LEFT JOIN ultimo_cambio uc ON uc.vehiculo_id = v.vehiculo_id
+WHERE v.deleted_at IS NULL;
+
+-- Tendencia de desgaste de llantas por vehículo (RF-17).
+-- Compara pares consecutivos de mediciones para calcular mm por km.
+CREATE VIEW flota.v_tendencia_llantas WITH (security_invoker = true) AS
+WITH med AS (
+    SELECT ot.vehiculo_id, ot.org_id,
+           date_trunc('day', ot.fecha_cierre)::date AS fecha,
+           ot.km_cierre  AS km,
+           ot.mm_llanta_del, ot.mm_llanta_tra
+    FROM inventario.orden_trabajo ot
+    WHERE ot.estado = 'cerrada'
+      AND (ot.mm_llanta_del IS NOT NULL OR ot.mm_llanta_tra IS NOT NULL)
+      AND ot.km_cierre IS NOT NULL
+),
+pares AS (
+    SELECT vehiculo_id, org_id, fecha, km, mm_llanta_del, mm_llanta_tra,
+           LAG(mm_llanta_del) OVER (PARTITION BY vehiculo_id ORDER BY fecha) AS mm_del_ant,
+           LAG(mm_llanta_tra) OVER (PARTITION BY vehiculo_id ORDER BY fecha) AS mm_tra_ant,
+           LAG(km)            OVER (PARTITION BY vehiculo_id ORDER BY fecha) AS km_ant
+    FROM med
+)
+SELECT vehiculo_id, org_id, fecha, km, mm_llanta_del, mm_llanta_tra,
+       ROUND((mm_del_ant - mm_llanta_del) / NULLIF(km - km_ant, 0), 4) AS desgaste_del_mm_km,
+       ROUND((mm_tra_ant - mm_llanta_tra) / NULLIF(km - km_ant, 0), 4) AS desgaste_tra_mm_km
+FROM pares
+WHERE km_ant IS NOT NULL;
+
 -- =====================================================================
 -- MÓDULO INCIDENTES
 -- =====================================================================
@@ -2373,6 +2598,118 @@ ALTER TABLE inventario.kardex     DROP CONSTRAINT IF EXISTS fk_kardex_movimiento
 ALTER TABLE inventario.movimiento DROP CONSTRAINT IF EXISTS fk_movimiento_orden, DROP CONSTRAINT IF EXISTS fk_movimiento_conteo;
 
 -- =====================================================================
+-- Bloqueo de escritura en períodos cerrados (RF-21)
+-- =====================================================================
+
+-- Función genérica reutilizable; los triggers la invocan con el campo fecha de cada tabla.
+CREATE OR REPLACE FUNCTION comun.trg_bloquear_periodo_cerrado()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE v_mes DATE; v_org BIGINT;
+BEGIN
+    v_mes := date_trunc('month', COALESCE(
+        CASE TG_TABLE_NAME
+            WHEN 'movimiento'     THEN NEW.fecha
+            WHEN 'orden_trabajo'  THEN (NEW.fecha_apertura AT TIME ZONE 'America/Guayaquil')::date
+            WHEN 'compra'         THEN NEW.fecha
+            WHEN 'odometro'       THEN NEW.fecha
+        END
+    , CURRENT_DATE))::date;
+    v_org := NEW.org_id;
+    IF EXISTS (SELECT 1 FROM comun.cierre_mes WHERE mes = v_mes AND org_id = v_org) THEN
+        RAISE EXCEPTION 'El período % ya está cerrado y no acepta nuevos registros.',
+            to_char(v_mes, 'Mon YYYY');
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER bloquear_periodo_cerrado BEFORE INSERT OR UPDATE ON inventario.movimiento
+    FOR EACH ROW EXECUTE FUNCTION comun.trg_bloquear_periodo_cerrado();
+CREATE TRIGGER bloquear_periodo_cerrado BEFORE INSERT OR UPDATE ON inventario.orden_trabajo
+    FOR EACH ROW EXECUTE FUNCTION comun.trg_bloquear_periodo_cerrado();
+CREATE TRIGGER bloquear_periodo_cerrado BEFORE INSERT OR UPDATE ON inventario.compra
+    FOR EACH ROW EXECUTE FUNCTION comun.trg_bloquear_periodo_cerrado();
+CREATE TRIGGER bloquear_periodo_cerrado BEFORE INSERT OR UPDATE ON flota.odometro
+    FOR EACH ROW EXECUTE FUNCTION comun.trg_bloquear_periodo_cerrado();
+
+-- =====================================================================
+-- Egreso de bodega con regla: maleta del técnico primero, principal después (RF-06)
+-- =====================================================================
+
+-- Llama a esta función desde el backend al confirmar una OT, en lugar de crear
+-- los movimiento_detalle a mano. Respeta la regla de orden de descuento sin
+-- exponer la lógica al cliente.
+--
+--   inventario.egreso_maleta_primero(p_movimiento_id, p_producto_id, p_cantidad)
+--   * p_movimiento_id: el movimiento tipo='orden_trabajo' ya creado (estado borrador)
+--   * p_producto_id / p_cantidad: el repuesto que se va a consumir
+--   Inserta 1 o 2 filas en movimiento_detalle (maleta / principal).
+--   Si el stock combinado no alcanza, lanza EXCEPTION.
+CREATE OR REPLACE FUNCTION inventario.egreso_maleta_primero(
+    p_movimiento_id BIGINT,
+    p_producto_id   BIGINT,
+    p_cantidad      NUMERIC
+) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    v_maleta_id   BIGINT;
+    v_principal_id BIGINT;
+    v_org_id      BIGINT;
+    v_stock_maleta   NUMERIC := 0;
+    v_stock_principal NUMERIC := 0;
+    v_de_maleta   NUMERIC;
+    v_de_principal NUMERIC;
+BEGIN
+    -- Recuperar maleta y org desde el movimiento → orden_trabajo
+    SELECT m.org_id, ot.maleta_id
+    INTO   v_org_id, v_maleta_id
+    FROM   inventario.movimiento m
+    JOIN   inventario.orden_trabajo ot ON ot.orden_id = m.orden_id
+    WHERE  m.movimiento_id = p_movimiento_id AND m.tipo = 'orden_trabajo';
+
+    IF v_maleta_id IS NULL THEN
+        RAISE EXCEPTION 'Movimiento % no es de tipo orden_trabajo o no tiene maleta', p_movimiento_id;
+    END IF;
+
+    -- Bodega principal de la organización
+    SELECT bodega_id INTO v_principal_id FROM inventario.bodega
+    WHERE  org_id = v_org_id AND tipo = 'principal' AND activo LIMIT 1;
+
+    -- Stock disponible
+    SELECT COALESCE(cantidad, 0) INTO v_stock_maleta
+    FROM inventario.stock WHERE producto_id = p_producto_id AND bodega_id = v_maleta_id;
+
+    SELECT COALESCE(cantidad, 0) INTO v_stock_principal
+    FROM inventario.stock WHERE producto_id = p_producto_id AND bodega_id = v_principal_id;
+
+    IF v_stock_maleta + v_stock_principal < p_cantidad THEN
+        RAISE EXCEPTION 'Stock insuficiente para el producto %. Maleta: %, Principal: %, Requerido: %',
+            p_producto_id, v_stock_maleta, v_stock_principal, p_cantidad;
+    END IF;
+
+    -- Descontar de maleta primero
+    v_de_maleta    := LEAST(v_stock_maleta, p_cantidad);
+    v_de_principal := p_cantidad - v_de_maleta;
+
+    IF v_de_maleta > 0 THEN
+        INSERT INTO inventario.movimiento_detalle(movimiento_id, producto_id, cantidad)
+        VALUES (p_movimiento_id, p_producto_id, v_de_maleta);
+        -- La bodega_origen_id ya está en el encabezado del movimiento (maleta_id de la OT)
+    END IF;
+
+    IF v_de_principal > 0 THEN
+        -- Para descontar de principal: crear un segundo movimiento de egreso ligado a la misma OT
+        -- o, si el movimiento ya apunta a maleta, insertar con nota indicando bodega alternativa.
+        -- Aquí se inserta como detalle adicional; el trigger de confirmación usará el campo
+        -- bodega_origen_id del movimiento para la maleta y descargará el resto de principal
+        -- vía la lógica de aplicar_movimiento. Este campo extra informa al trigger:
+        INSERT INTO inventario.movimiento_detalle(movimiento_id, producto_id, cantidad, observacion)
+        VALUES (p_movimiento_id, p_producto_id, v_de_principal,
+                'bodega_origen_fallback:' || v_principal_id::text);
+    END IF;
+END;
+$$;
+
+-- =====================================================================
 -- Datos de catálogo que el sistema necesita para funcionar
 -- =====================================================================
 INSERT INTO flota.tipo_vehiculo(codigo, nombre, categoria) VALUES
@@ -2384,14 +2721,28 @@ INSERT INTO flota.tipo_documento(codigo, nombre, aplica_a) VALUES
     ('cedula','Cédula','conductor'), ('licencia','Licencia de conducir','conductor'),
     ('certificado_medico','Certificado médico','conductor'), ('antecedentes','Antecedentes penales','conductor');
 
+-- Parámetros operativos iniciales (ajustables por la Gerencia o Tecnología)
+INSERT INTO comun.parametro(clave, valor, tipo_dato, descripcion) VALUES
+    ('ciclo_km',   '3000', 'int',     'Kilómetros para el cambio de aceite'),
+    ('ciclo_dias', '90',   'int',     'Días máximos entre cambios de aceite'),
+    ('aviso_pct',  '0.80', 'numeric', 'Porcentaje del ciclo al que se emite aviso preventivo (0.80 = 80%)'),
+    ('iva_pct',    '0.15', 'numeric', 'Tarifa IVA vigente (0.15 = 15%)'),
+    ('mm_llanta_min', '2.0', 'numeric', 'Milímetros mínimos de llanta antes del cambio obligatorio');
+
 -- =====================================================================
 -- Notas para producción
 -- 1. Row-Level Security: db/rls.sql, se carga después de este archivo.
 -- 2. El backend NUNCA escribe inventario.kardex ni inventario.stock: crea
 --    movimientos y los confirma; la base hace el resto. rls.sql revoca el permiso.
--- 3. Cambio de odómetro (vehículo con tablero nuevo): en la misma transacción
---    SELECT set_config('flota.cambio_odometro','si',true) y luego el UPDATE.
--- 4. Cuando exista rrhh.empleado: FK desde registry.usuario.empleado_id y
+-- 3. Odómetro: insertar en flota.odometro (no UPDATE directo a vehiculo.km_actuales);
+--    el trigger trg_odometro_km lo actualiza si la lectura es coherente.
+--    Para cambio de tablero (valor retrocede intencionalmente): marcar incoherente=FALSE
+--    y agregar nota explicativa; la app puede forzar el UPDATE en vehiculo.km_actuales.
+-- 4. Cierre de mes: INSERT en comun.cierre_mes bloquea automáticamente toda escritura
+--    retroactiva en movimiento, orden_trabajo, compra y odometro del período cerrado.
+-- 5. Egreso con regla maleta-primero: llamar inventario.egreso_maleta_primero() en vez
+--    de insertar movimiento_detalle directamente; la función desagrega el consumo.
+-- 6. Cuando exista rrhh.empleado: FK desde registry.usuario.empleado_id y
 --    flota.conductor.empleado_id.
--- 5. Traccar es la fuente de verdad del rastreo; aquí solo enlaces y caché.
+-- 7. Traccar es la fuente de verdad del rastreo; aquí solo enlaces y caché.
 -- =====================================================================

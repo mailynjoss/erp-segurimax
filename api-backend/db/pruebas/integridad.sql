@@ -315,6 +315,51 @@ SELECT prueba.comprobar('RLS: SERLOGIN ve los vehículos de todas las organizaci
 
 RESET ROLE;
 
+-- ── v3.1: tablas y reglas nuevas ───────────────────────────────────────
+SET ROLE serlogin_app;
+SELECT set_config('app.org_id', '1', true);
+SELECT set_config('app.usuario_id', '1', true);
+
+-- comun.parametro: filas de catálogo cargadas
+SELECT prueba.comprobar('parametro: ciclo_km existe',   $q$SELECT valor = '3000' FROM comun.parametro WHERE clave='ciclo_km'$q$);
+SELECT prueba.comprobar('parametro: ciclo_dias existe',  $q$SELECT valor = '90'   FROM comun.parametro WHERE clave='ciclo_dias'$q$);
+SELECT prueba.comprobar('parametro: aviso_pct existe',   $q$SELECT valor = '0.80' FROM comun.parametro WHERE clave='aviso_pct'$q$);
+
+-- inventario.categoria: campo excluida_de_conteo
+SELECT prueba.comprobar('categoria: excluida_de_conteo existe y es FALSE por defecto',
+  $q$SELECT excluida_de_conteo = FALSE FROM inventario.categoria WHERE categoria_id = 1$q$);
+
+-- comun.cierre_mes: mes cerrado bloquea INSERT en movimiento
+SELECT prueba.probar('cierre_mes: INSERT en mes cerrado falla', 'falla',
+  $q$INSERT INTO comun.cierre_mes(mes, org_id, cerrado_por) VALUES ('2026-08-01', 1, 1);
+     INSERT INTO inventario.movimiento(org_id, tipo, numero, fecha, bodega_destino_id)
+     VALUES (1,'inventario_inicial','TEST-CERRADO','2026-08-15',1)$q$);
+
+-- flota.odometro: lectura normal actualiza km_actuales
+SELECT prueba.probar('odometro: lectura coherente acepta', 'acepta',
+  $q$INSERT INTO flota.odometro(org_id, vehiculo_id, fecha, km, fuente)
+     VALUES (1, 1, CURRENT_DATE, 99999, 'manual')$q$);
+SELECT prueba.comprobar('odometro: km_actuales del vehiculo 1 se actualizó',
+  $q$SELECT km_actuales >= 99999 FROM flota.vehiculo WHERE vehiculo_id=1$q$);
+
+-- flota.novedad: cierre requiere cerrado_en
+SELECT prueba.probar('novedad: cerrada sin cerrado_en falla', 'falla',
+  $q$INSERT INTO flota.novedad(org_id, vehiculo_id, descripcion, estado)
+     VALUES (1, 1, 'Prueba novedad cerrada sin fecha', 'cerrada')$q$);
+
+-- flota.novedad: requiere vehículo o conductor
+SELECT prueba.probar('novedad: sin vehiculo_id ni conductor_id falla', 'falla',
+  $q$INSERT INTO flota.novedad(org_id, descripcion)
+     VALUES (1, 'sin sujeto')$q$);
+
+-- comun.informe: número único por organización
+SELECT prueba.probar('informe: insertar borrador sin número acepta', 'acepta',
+  $q$INSERT INTO comun.informe(org_id, tipo, asunto) VALUES (1,'INFORME','Prueba duplicado NULL')$q$);
+SELECT prueba.probar('informe: segundo borrador sin número acepta (NULLS NOT DISTINCT)',
+  'acepta',
+  $q$INSERT INTO comun.informe(org_id, tipo, asunto) VALUES (1,'INFORME','Prueba duplicado NULL 2')$q$);
+
+RESET ROLE;
 
 -- ── resultado ──────────────────────────────────────────────────────────
 \o
