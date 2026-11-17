@@ -10,3 +10,8 @@ build/
 *.dump
 .DS_Store
 Thumbs.db
+target/
+.idea/
+*.iml
+.vscode/
+HELP.md

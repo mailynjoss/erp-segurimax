@@ -5,7 +5,7 @@ Arquitectura **hexagonal**: dominio y casos de uso no dependen de la base de dat
 
 ## Contrato
 - Esquema: [docs/ESQUEMA_FLOTA.md](docs/ESQUEMA_FLOTA.md)
-- DDL: `db/02_flota.sql` (copia del DDL v3.1 oficial). `db/00_base.sql` y `db/01_stubs.sql` son lo mínimo para que cargue; los stubs NO son el diseño de otros dominios.
+- DDL: `db/02_flota.sql` (copia del DDL v3.2 oficial). `db/00_base.sql` y `db/01_stubs.sql` son lo mínimo para que cargue; los stubs NO son el diseño de otros dominios.
 
 ## Base de datos local (datos sintéticos)
 ```bash
@@ -16,6 +16,14 @@ Conexión: `postgres://flota:flota_dev@127.0.0.1:5434/flota_dev`
 
 ## Tecnología
 Java 17 · Spring Boot 4.1.1 · Maven · JDBC + PostgreSQL (igual que el backend del ERP).
+
+## Compilar y ejecutar
+```bash
+./mvnw test                   # pruebas (en Windows: mvnw.cmd test)
+./mvnw package                # compila y arma el jar
+./mvnw spring-boot:run        # arranca en http://127.0.0.1:8081 (necesita la base local arriba)
+```
+La conexión se puede cambiar con `DB_URL`, `DB_USER` y `DB_PASSWORD`.
 
 ## Estructura sugerida
 ```
