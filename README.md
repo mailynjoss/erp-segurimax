@@ -17,12 +17,12 @@ Conexión: `postgres://flota:flota_dev@127.0.0.1:5434/flota_dev`
 ## Estructura sugerida
 ```
 src/
-  domain/          entidades y reglas (sin dependencias externas)
-  application/     casos de uso + puertos (interfaces de repositorio)
-  adapters/
-    in/            HTTP (REST)
-    out/           memory/ y postgres/ (mismo contrato, mismas pruebas)
+  <dominio>/                 vehiculo, conductor, asignacion, ...
+    domain/                  entidades y reglas (sin dependencias externas)
+    application/             casos de uso + puertos (interfaces de repositorio)
+    infrastructure/          adaptadores: HTTP (REST), memoria y Postgres
 ```
+La API y la base de datos son infraestructura de cada dominio, no dominios aparte.
 
 ## Flujo de ramas
 ```
@@ -30,8 +30,10 @@ main                  solo el responsable; aquí se integra lo terminado
  ├ dominio/vehiculo
  ├ dominio/conductor
  ├ dominio/asignacion
- ├ dominio/postgres
- └ dominio/api
+ ├ dominio/documentos
+ ├ dominio/operacion
+ ├ dominio/mantenimiento
+ └ dominio/rastreo
 ```
 - Cada dominio tiene su rama; se trabaja de una en una, en el orden de `docs/TICKETS.md`.
 - Nadie hace push ni merge a `main`: el responsable revisa la rama del dominio y la integra.

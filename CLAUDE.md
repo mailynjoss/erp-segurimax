@@ -8,14 +8,15 @@ Este archivo lo lee Claude Code al iniciar. Aplica a quien programe aquí y a su
 - `db/01_stubs.sql` son tablas de otros dominios, solo para que las FK carguen. No construir lógica sobre ellas.
 
 ## Arquitectura hexagonal
-- `src/domain`: entidades y reglas, sin dependencias externas (ni BD, ni HTTP, ni librerías).
-- `src/application`: casos de uso y puertos (interfaces de repositorio).
-- `src/adapters/in` (HTTP) y `src/adapters/out` (memory/ y postgres/). El adaptador memory va primero.
-- El dominio nunca importa de adapters.
+Cada dominio vive en `src/<dominio>/` con tres capas:
+- `domain/`: entidades y reglas, sin dependencias externas (ni BD, ni HTTP, ni librerías).
+- `application/`: casos de uso y puertos (interfaces de repositorio).
+- `infrastructure/`: adaptadores (HTTP, memoria, Postgres). La API y la BD son infraestructura, no dominios. El adaptador en memoria va primero.
+- `domain/` y `application/` nunca importan de `infrastructure/`.
 
 ## Ramas y commits
 - `main` es solo del responsable: NUNCA hacer push ni merge a `main`. El responsable integra.
-- Se trabaja en una rama por dominio: `dominio/vehiculo`, `dominio/conductor`, `dominio/asignacion`. Una a la vez, en el orden de `docs/TICKETS.md`.
+- Se trabaja en una rama por dominio: `dominio/vehiculo`, `dominio/conductor`, `dominio/asignacion`, etc. Una a la vez, en el orden de `docs/TICKETS.md`.
 - Commits pequeños y claros con prefijo: `feat:`, `fix:`, `test:`, `docs:`, `chore:`.
 - No usar `git push --force`, no reescribir historial y no añadir líneas de coautor en los commits.
 
