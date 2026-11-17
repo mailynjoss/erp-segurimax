@@ -26,13 +26,16 @@ src/
 
 ## Flujo de ramas
 ```
-main      producción (protegida; solo por PR aprobado)
- └ develop  integración (protegida)
-    └ feat/<tema>   trabajo de cada ticket → PR hacia develop
+main                  solo el responsable; aquí se integra lo terminado
+ ├ dominio/vehiculo
+ ├ dominio/conductor
+ ├ dominio/asignacion
+ ├ dominio/postgres
+ └ dominio/api
 ```
-- Nunca se hace push directo a `main` ni `develop`.
-- Commits: `feat:`, `fix:`, `test:`, `docs:`, `chore:`.
-- Versiones: tags SemVer desde `main` (`v0.1.0`, `v0.2.0`…).
+- Cada dominio tiene su rama; se trabaja de una en una, en el orden de `docs/TICKETS.md`.
+- Nadie hace push ni merge a `main`: el responsable revisa la rama del dominio y la integra.
+- Commits: `feat:`, `fix:`, `test:`, `docs:`, `chore:`. Versiones: tags SemVer desde `main`.
 
 ## Reglas de dominio (deben tener prueba unitaria)
 1. El km de un vehículo nunca retrocede.

@@ -1,6 +1,6 @@
 # Tickets (en orden)
 
-## Ticket 1 — Vehiculo (rama: `feat/vehiculo-dominio`)  ← EMPEZAR AQUÍ
+## Ticket 1 — Vehiculo (rama: `dominio/vehiculo`)  ← EMPEZAR AQUÍ
 Tabla: `flota.vehiculo` (+ catálogo `flota.tipo_vehiculo`).
 Por qué primero: es el tronco del esquema; casi todo lo demás (asignación, odómetro, documentos) cuelga de ella.
 Alcance:
@@ -8,17 +8,17 @@ Alcance:
 - Puerto `VehiculoRepository` en `src/application`.
 - Casos de uso: registrar vehículo, actualizar km, dar de baja, listar.
 - Adaptador **en memoria** (sin BD).
-Listo cuando: pruebas unitarias de las reglas 1 y 3 pasan y el PR está aprobado.
+Listo cuando: pruebas unitarias de las reglas 1 y 3 pasan y el responsable lo integra a `main`.
 No incluye: Postgres, HTTP, asignaciones.
 
-## Ticket 2 — Conductor (rama: `feat/conductor-dominio`)
+## Ticket 2 — Conductor (rama: `dominio/conductor`)
 Tabla: `flota.conductor`. Regla 5 (cédula). Mismo patrón que el Ticket 1.
 
-## Ticket 3 — Asignación (rama: `feat/asignacion-dominio`)
+## Ticket 3 — Asignación (rama: `dominio/asignacion`)
 Tabla: `flota.asignacion_vehiculo`. Regla 2 (sin solapes; cerrar con `fecha_fin`).
 
-## Ticket 4 — Adaptador Postgres (rama: `feat/adaptador-postgres`)
+## Ticket 4 — Adaptador Postgres (rama: `dominio/postgres`)
 Mismas pruebas del adaptador en memoria, ahora contra la BD local.
 
-## Ticket 5 — API REST (rama: `feat/api-rest`)
+## Ticket 5 — API REST (rama: `dominio/api`)
 Endpoints y OpenAPI de vehículos, conductores y asignaciones.

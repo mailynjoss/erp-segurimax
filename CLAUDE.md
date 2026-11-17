@@ -14,10 +14,10 @@ Este archivo lo lee Claude Code al iniciar. Aplica a quien programe aquí y a su
 - El dominio nunca importa de adapters.
 
 ## Ramas y commits
-- `main` y `develop` están protegidas: NUNCA push directo. Todo por Pull Request hacia `develop`.
-- Una rama por ticket: `feat/<tema>` o `fix/<tema>`, creada desde `develop`.
-- Commits pequeños con prefijo: `feat:`, `fix:`, `test:`, `docs:`, `chore:`.
-- No hacer `git push --force`, no reescribir historial, no mergear sin aprobación del responsable.
+- `main` es solo del responsable: NUNCA hacer push ni merge a `main`. El responsable integra.
+- Se trabaja en una rama por dominio: `dominio/vehiculo`, `dominio/conductor`, `dominio/asignacion`. Una a la vez, en el orden de `docs/TICKETS.md`.
+- Commits pequeños y claros con prefijo: `feat:`, `fix:`, `test:`, `docs:`, `chore:`.
+- No usar `git push --force`, no reescribir historial y no añadir líneas de coautor en los commits.
 
 ## Calidad
 - Cada regla de dominio lleva prueba unitaria antes de dar el ticket por listo.
@@ -36,4 +36,4 @@ Este archivo lo lee Claude Code al iniciar. Aplica a quien programe aquí y a su
 6. Regla de mantenimiento: al menos `intervalo_km` o `intervalo_dias`.
 
 ## Orden de trabajo
-Ver `docs/TICKETS.md`. Empezar por el Ticket 1 y no saltar al siguiente sin PR aprobado.
+Ver `docs/TICKETS.md`. Empezar por el Ticket 1 y no pasar al siguiente hasta que el responsable lo integre.
