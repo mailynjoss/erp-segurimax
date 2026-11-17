@@ -1,168 +1,181 @@
--- ============================================================
--- 001_central.seed.sql
--- Datos iniciales del schema central:
---   - Organización SERLOGIN (plataforma)
---   - Módulos y acciones del ERP
---   - Permisos (generados por trigger)
---   - Roles iniciales para SERLOGIN
---   - Usuario admin
--- ============================================================
+-- =====================================================================
+-- 001_central.seed.sql — datos iniciales de serlogin_central (DDL v3.1)
+--   * organización de la plataforma (SERLOGIN)
+--   * módulos, acciones y permisos del ERP
+--   * roles iniciales de SERLOGIN y sus permisos
+--   * usuario administrador
+--
+-- Se carga DESPUÉS de ddl_central.sql y rls_central.sql, como superusuario
+-- (el superusuario se salta RLS; la auditoría registra cada alta):
+--   npm run seed:central
+--   o:  docker exec -i serlogin_db psql -U postgres -d serlogin_central < db/seeds/001_central.seed.sql
+-- Se corre UNA vez sobre una base vacía: si algo falla, no queda nada a medias.
+-- =====================================================================
 
--- ── Organización raíz: SERLOGIN S.A.S. ───────────────────────
+BEGIN;
 
-INSERT INTO central.organizacion (slug, nombre, ruc, tipo, contacto, estado) VALUES
-    ('serlogin', 'SERLOGIN S.A.S.', '1391936072001', 'plataforma', 'admin@serlogin.com', 'activo');
+-- ── Organización raíz: la plataforma ───────────────────────────────
+INSERT INTO central.organizacion (slug, nombre, ruc, tipo)
+VALUES ('serlogin', 'SERLOGIN S.A.S.', '1391936072001', 'serlogin');
 
--- org_id = 1 (GENERATED ALWAYS AS IDENTITY comienza en 1)
+-- ── Parámetros globales de CENTRAL ─────────────────────────────────
+-- token_acceso_minutos: entre 5 y 15 (la base lo exige). refresh_dias: vida del refresh token rotativo.
+-- cache_permisos_segundos: cuánto puede una aplicación guardar los permisos sin volver a preguntar a CENTRAL.
+INSERT INTO central.parametro_config (org_id, clave, valor, tipo_valor) VALUES
+    (NULL, 'token_acceso_minutos',    '10', 'int'),
+    (NULL, 'refresh_dias',            '30', 'int'),
+    (NULL, 'cache_permisos_segundos', '60', 'int'),
+    (NULL, 'login_intentos_max',      '5',  'int'),
+    (NULL, 'login_bloqueo_minutos',   '15', 'int'),
+    (NULL, 'clave_largo_minimo',      '10', 'int'),
+    (NULL, 'clave_historial',         '5',  'int'),
+    (NULL, 'sesion_horas',            '12', 'int');
 
--- ── Acciones posibles ─────────────────────────────────────────
+-- ── Aplicación registrada ──────────────────────────────────────────
+-- La aplicación se describe una vez (tipo, responsable, criticidad, estado) y recibe solo los permisos de su
+-- propio catálogo. Cada entorno tiene su credencial OAuth con su propio client_id: aquí solo el de desarrollo;
+-- pruebas y producción se registran cuando existan.
+-- El secreto real se genera al configurar la app: este valor no es un hash válido, no autentica a nadie.
+-- Las redirect_uri (solo HTTPS) se registran al configurar la app; mientras estén vacías no se puede usar
+-- el flujo de código de autorización.
+INSERT INTO central.aplicacion (codigo, nombre, descripcion, tipo, criticidad, estado, area_responsable, contacto_tecnico)
+VALUES ('serlogin-erp', 'SERLOGIN ERP', 'Inventario, flota, comercial y administración de las cooperativas clientes',
+        'web', 'alta', 'desarrollo', 'TICS', 'admin@serlogin.com');
 
-INSERT INTO central.accion (codigo, descripcion) VALUES
-    ('leer',      'Consultar registros'),
-    ('crear',     'Crear nuevos registros'),
-    ('actualizar','Modificar registros existentes'),
-    ('eliminar',  'Eliminar o dar de baja registros'),
-    ('exportar',  'Exportar datos a PDF o Excel'),
-    ('aprobar',   'Aprobar o rechazar solicitudes');
+INSERT INTO oauth.credencial_cliente (app_id, entorno, client_id, client_secret_hash, nombre)
+SELECT app_id, 'desarrollo', 'serlogin-erp-desarrollo', '!REGISTRAR_SECRETO_ANTES_DE_USAR', 'SERLOGIN ERP (desarrollo)'
+FROM central.aplicacion WHERE codigo = 'serlogin-erp';
 
--- ── Módulos del ERP ───────────────────────────────────────────
--- Nivel 0 = raíz; nivel 1 = sub-módulo (calculado por parent_id)
+-- ── Módulos ────────────────────────────────────────────────────────
+-- Dos niveles: el módulo (sin punto) es el que se vende en un plan (comercial.plan_modulo guarda su código) y
+-- agrupa a sus submódulos (con punto), sobre los que se piden los permisos. «reportes» no tiene submódulos:
+-- sus permisos son directos.
+CREATE TEMP TABLE seed_modulo ON COMMIT DROP AS
+SELECT * FROM (VALUES
+    ('inventario',          'Inventario'),
+    ('flota',               'Flota'),
+    ('central',             'Administración'),
+    ('reportes',            'Reportes'),
+    ('inventario.compras',   'Compras'),
+    ('inventario.productos', 'Productos'),
+    ('inventario.traslados', 'Traslados'),
+    ('inventario.ordenes',   'Órdenes de trabajo'),
+    ('inventario.kardex',    'Kardex'),
+    ('flota.vehiculos',      'Vehículos'),
+    ('flota.asignaciones',   'Asignaciones'),
+    ('central.usuarios',     'Usuarios'),
+    ('central.roles',        'Roles'),
+    ('central.orgs',         'Organizaciones')
+) AS v(codigo, nombre);
 
-INSERT INTO central.modulo (codigo, nombre, descripcion, orden) VALUES
-    ('inventario',          'Inventario',         'Gestión de productos y stock',              1),
-    ('flota',               'Flota',              'Gestión de vehículos y asignaciones',       2),
-    ('central',             'Administración',     'Usuarios, roles y organizaciones',          3),
-    ('reportes',            'Reportes',           'Kardex, historial y exportaciones',         4);
+INSERT INTO central.modulo (app_id, codigo, nombre)
+SELECT a.app_id, s.codigo, s.nombre
+FROM central.aplicacion a, seed_modulo s
+WHERE a.codigo = 'serlogin-erp' AND position('.' IN s.codigo) = 0;
 
-INSERT INTO central.modulo (parent_id, codigo, nombre, descripcion, orden)
-SELECT m.modulo_id, v.codigo, v.nombre, v.descripcion, v.orden
-FROM central.modulo m
-JOIN (VALUES
-    ('inventario', 'inventario.compras',   'Compras',          'Facturas de compra de repuestos', 1),
-    ('inventario', 'inventario.productos', 'Productos',        'Catálogo de productos e insumos', 2),
-    ('inventario', 'inventario.traslados', 'Traslados',        'Traslado entre bodegas',          3),
-    ('inventario', 'inventario.ordenes',   'Órdenes Trabajo',  'Órdenes de mantenimiento',        4),
-    ('inventario', 'inventario.kardex',    'Kardex',           'Libro de movimientos',            5),
-    ('flota',      'flota.vehiculos',      'Vehículos',        'Ficha y estado de vehículos',     1),
-    ('flota',      'flota.asignaciones',   'Asignaciones',     'Historial de asignaciones',       2),
-    ('central',    'central.usuarios',     'Usuarios',         'Gestión de usuarios del sistema', 1),
-    ('central',    'central.roles',        'Roles',            'Roles y permisos por organización',2),
-    ('central',    'central.orgs',         'Organizaciones',   'Cooperativas y bancos clientes',  3)
-) AS v(parent_codigo, codigo, nombre, descripcion, orden)
-    ON v.parent_codigo = m.codigo;
+INSERT INTO central.modulo (app_id, modulo_padre_id, codigo, nombre)
+SELECT r.app_id, r.modulo_id, s.codigo, s.nombre
+FROM seed_modulo s JOIN central.modulo r ON r.codigo = split_part(s.codigo, '.', 1)
+WHERE position('.' IN s.codigo) > 0;
 
--- ── Permisos (trigger f_calcular_codigo_permiso auto-genera el código) ──
+-- ── Qué se puede hacer sobre cada módulo ───────────────────────────
+-- Cada acción pertenece a un módulo; cada permiso es (módulo, acción) y su código —el contrato con las
+-- aplicaciones, que no cambia— es módulo:acción (inventario.compras:leer).
+CREATE TEMP TABLE seed_permiso ON COMMIT DROP AS
+SELECT * FROM (VALUES
+    ('inventario.compras',   'leer'),     ('inventario.compras',   'crear'),     ('inventario.compras',   'aprobar'),
+    ('inventario.productos', 'leer'),     ('inventario.productos', 'crear'),     ('inventario.productos', 'actualizar'),
+    ('inventario.traslados', 'leer'),     ('inventario.traslados', 'crear'),
+    ('inventario.ordenes',   'leer'),     ('inventario.ordenes',   'crear'),     ('inventario.ordenes',   'actualizar'),
+    ('inventario.ordenes',   'aprobar'),  ('inventario.ordenes',   'exportar'),
+    ('inventario.kardex',    'leer'),     ('inventario.kardex',    'exportar'),
+    ('flota.vehiculos',      'leer'),     ('flota.vehiculos',      'crear'),     ('flota.vehiculos',      'actualizar'),
+    ('flota.asignaciones',   'leer'),     ('flota.asignaciones',   'crear'),
+    ('central.usuarios',     'leer'),     ('central.usuarios',     'crear'),     ('central.usuarios',     'actualizar'),
+    ('central.roles',        'leer'),     ('central.roles',        'crear'),     ('central.roles',        'actualizar'),
+    ('central.orgs',         'leer'),     ('central.orgs',         'crear'),     ('central.orgs',         'actualizar'),
+    ('reportes',             'leer'),     ('reportes',             'exportar')
+) AS v(modulo, accion);
 
-INSERT INTO central.permiso (modulo_id, accion_id, descripcion)
-SELECT m.modulo_id, a.accion_id, m.nombre || ' — ' || a.descripcion
-FROM central.modulo m
-JOIN (VALUES
-    ('inventario.compras',   'leer'),
-    ('inventario.compras',   'crear'),
-    ('inventario.compras',   'aprobar'),
-    ('inventario.productos', 'leer'),
-    ('inventario.productos', 'crear'),
-    ('inventario.productos', 'actualizar'),
-    ('inventario.traslados', 'leer'),
-    ('inventario.traslados', 'crear'),
-    ('inventario.ordenes',   'leer'),
-    ('inventario.ordenes',   'crear'),
-    ('inventario.ordenes',   'actualizar'),
-    ('inventario.ordenes',   'aprobar'),
-    ('inventario.ordenes',   'exportar'),
-    ('inventario.kardex',    'leer'),
-    ('inventario.kardex',    'exportar'),
-    ('flota.vehiculos',      'leer'),
-    ('flota.vehiculos',      'crear'),
-    ('flota.vehiculos',      'actualizar'),
-    ('flota.asignaciones',   'leer'),
-    ('flota.asignaciones',   'crear'),
-    ('central.usuarios',     'leer'),
-    ('central.usuarios',     'crear'),
-    ('central.usuarios',     'actualizar'),
-    ('central.roles',        'leer'),
-    ('central.roles',        'crear'),
-    ('central.roles',        'actualizar'),
-    ('central.orgs',         'leer'),
-    ('central.orgs',         'crear'),
-    ('central.orgs',         'actualizar'),
-    ('reportes',             'leer'),
-    ('reportes',             'exportar')
-) AS v(modulo_codigo, accion_codigo)
-    ON v.modulo_codigo = m.codigo
-JOIN central.accion a ON a.codigo = v.accion_codigo;
+INSERT INTO central.accion (modulo_id, codigo, nombre)
+SELECT m.modulo_id, s.accion,
+       CASE s.accion WHEN 'leer' THEN 'Consultar registros' WHEN 'crear' THEN 'Crear registros'
+                     WHEN 'actualizar' THEN 'Modificar registros' WHEN 'eliminar' THEN 'Eliminar o dar de baja'
+                     WHEN 'exportar' THEN 'Exportar a PDF o Excel' WHEN 'aprobar' THEN 'Aprobar o rechazar' END
+FROM seed_permiso s JOIN central.modulo m ON m.codigo = s.modulo;
 
--- ── Roles iniciales para SERLOGIN (org_id = 1) ───────────────
+INSERT INTO central.permiso (modulo_id, accion_id, codigo, descripcion)
+SELECT m.modulo_id, a.accion_id, m.codigo || ':' || a.codigo, m.nombre || ' — ' || a.nombre
+FROM seed_permiso s
+JOIN central.modulo m ON m.codigo = s.modulo
+JOIN central.accion a ON a.modulo_id = m.modulo_id AND a.codigo = s.accion;
 
-INSERT INTO central.rol (org_id, codigo, nombre, descripcion) VALUES
-    (1, 'admin',      'Administrador', 'Acceso total al sistema. Emite documentos y configura parámetros.'),
-    (1, 'supervisor', 'Supervisor',    'Aprueba movimientos, controla estados y puede bajar urgencia de novedades.'),
-    (1, 'bodega',     'Bodega',        'Registra ingresos y egresos de stock. Sin acceso a administración.'),
-    (1, 'operador',   'Operador',      'Transcribe y crea OT, compras y traslados. Sin aprobación.');
+-- ── Roles de SERLOGIN ──────────────────────────────────────────────
+--   Administrador : acceso total; emite documentos y configura parámetros.
+--   Supervisor    : aprueba movimientos y controla estados; no administra roles ni organizaciones.
+--   Bodega        : registra ingresos y egresos de stock; sin administración.
+--   Operador      : crea órdenes, compras y traslados; sin aprobar.
+INSERT INTO central.rol (org_id, app_id, nombre, descripcion)
+SELECT o.org_id, a.app_id, v.nombre, v.descripcion
+FROM central.organizacion o CROSS JOIN central.aplicacion a CROSS JOIN (VALUES
+    ('Administrador', 'Acceso total; emite documentos y configura parámetros.'),
+    ('Supervisor',    'Aprueba movimientos y controla estados; no administra roles ni organizaciones.'),
+    ('Bodega',        'Registra ingresos y egresos de stock; sin administración.'),
+    ('Operador',      'Crea órdenes, compras y traslados; sin aprobar.')) AS v(nombre, descripcion)
+WHERE o.slug = 'serlogin' AND a.codigo = 'serlogin-erp';
 
--- Rol ADMIN: todos los permisos
-INSERT INTO central.rol_permiso (rol_id, permiso_id)
-SELECT r.rol_id, p.permiso_id
-FROM central.rol r
+INSERT INTO central.rol_permiso (rol_id, permiso_id, app_id)
+SELECT r.rol_id, p.permiso_id, r.app_id
+FROM central.rol r JOIN central.organizacion o ON o.org_id = r.org_id AND o.slug = 'serlogin'
 CROSS JOIN central.permiso p
-WHERE r.org_id = 1 AND r.codigo = 'admin' AND p.estado = 'activo';
+WHERE r.nombre = 'Administrador';
 
--- Rol SUPERVISOR: todo excepto central.roles.crear/actualizar
-INSERT INTO central.rol_permiso (rol_id, permiso_id)
-SELECT r.rol_id, p.permiso_id
-FROM central.rol r
-JOIN central.permiso p ON p.estado = 'activo'
-WHERE r.org_id = 1 AND r.codigo = 'supervisor'
-  AND p.codigo NOT IN ('central.roles.crear', 'central.roles.actualizar',
-                        'central.orgs.crear', 'central.orgs.actualizar');
+INSERT INTO central.rol_permiso (rol_id, permiso_id, app_id)
+SELECT r.rol_id, p.permiso_id, r.app_id
+FROM central.rol r JOIN central.organizacion o ON o.org_id = r.org_id AND o.slug = 'serlogin'
+CROSS JOIN central.permiso p
+WHERE r.nombre = 'Supervisor'
+  AND p.codigo NOT IN ('central.roles:crear', 'central.roles:actualizar', 'central.orgs:crear', 'central.orgs:actualizar');
 
--- Rol BODEGA: inventario (sin aprobar compras) + flota leer
-INSERT INTO central.rol_permiso (rol_id, permiso_id)
-SELECT r.rol_id, p.permiso_id
-FROM central.rol r
-JOIN central.permiso p ON p.estado = 'activo'
-WHERE r.org_id = 1 AND r.codigo = 'bodega'
-  AND p.codigo IN (
-    'inventario.compras.leer', 'inventario.compras.crear',
-    'inventario.productos.leer',
-    'inventario.traslados.leer', 'inventario.traslados.crear',
-    'inventario.ordenes.leer', 'inventario.ordenes.crear',
-    'inventario.kardex.leer', 'inventario.kardex.exportar',
-    'flota.vehiculos.leer', 'flota.asignaciones.leer',
-    'reportes.leer', 'reportes.exportar'
-  );
+INSERT INTO central.rol_permiso (rol_id, permiso_id, app_id)
+SELECT r.rol_id, p.permiso_id, r.app_id
+FROM central.rol r JOIN central.organizacion o ON o.org_id = r.org_id AND o.slug = 'serlogin'
+JOIN central.permiso p ON p.codigo IN (
+    'inventario.compras:leer', 'inventario.compras:crear', 'inventario.productos:leer',
+    'inventario.traslados:leer', 'inventario.traslados:crear', 'inventario.ordenes:leer', 'inventario.ordenes:crear',
+    'inventario.kardex:leer', 'inventario.kardex:exportar', 'flota.vehiculos:leer', 'flota.asignaciones:leer',
+    'reportes:leer', 'reportes:exportar')
+WHERE r.nombre = 'Bodega';
 
--- Rol OPERADOR: leer y crear, sin aprobar ni exportar ni administrar
-INSERT INTO central.rol_permiso (rol_id, permiso_id)
-SELECT r.rol_id, p.permiso_id
-FROM central.rol r
-JOIN central.permiso p ON p.estado = 'activo'
-WHERE r.org_id = 1 AND r.codigo = 'operador'
-  AND p.codigo IN (
-    'inventario.compras.leer', 'inventario.compras.crear',
-    'inventario.productos.leer',
-    'inventario.traslados.leer', 'inventario.traslados.crear',
-    'inventario.ordenes.leer', 'inventario.ordenes.crear', 'inventario.ordenes.actualizar',
-    'inventario.kardex.leer',
-    'flota.vehiculos.leer', 'flota.asignaciones.leer',
-    'reportes.leer'
-  );
+INSERT INTO central.rol_permiso (rol_id, permiso_id, app_id)
+SELECT r.rol_id, p.permiso_id, r.app_id
+FROM central.rol r JOIN central.organizacion o ON o.org_id = r.org_id AND o.slug = 'serlogin'
+JOIN central.permiso p ON p.codigo IN (
+    'inventario.compras:leer', 'inventario.compras:crear', 'inventario.productos:leer',
+    'inventario.traslados:leer', 'inventario.traslados:crear',
+    'inventario.ordenes:leer', 'inventario.ordenes:crear', 'inventario.ordenes:actualizar',
+    'inventario.kardex:leer', 'flota.vehiculos:leer', 'flota.asignaciones:leer', 'reportes:leer')
+WHERE r.nombre = 'Operador';
 
--- ── Usuario administrador inicial ─────────────────────────────
--- Password: Serlogin2026!  (hash bcrypt pre-generado con factor 12)
--- CAMBIAR EN PRIMER LOGIN (debe_cambiar = true)
+-- ── Usuario administrador inicial ──────────────────────────────────
+-- Contraseña inicial: la que se entregó fuera del repositorio (hash bcrypt, factor 12). Queda marcada debe_cambiar: la API debe obligar a cambiarla en el primer
+-- ingreso (app.clave_cambiar).
+INSERT INTO central.persona (tipo_documento, documento, nombres, email)
+VALUES ('ruc', '1391936072001', 'Administrador SERLOGIN', 'admin@serlogin.com');
 
-INSERT INTO central.usuario (org_id, tipo_documento, documento, nombres, apellidos, email, estado)
-VALUES (1, 'ruc', '1391936072001', 'Administrador', 'SERLOGIN', 'admin@serlogin.com', 'activo');
+INSERT INTO central.usuario (persona_id, org_id)
+SELECT p.persona_id, o.org_id FROM central.persona p, central.organizacion o
+WHERE p.email = 'admin@serlogin.com' AND o.slug = 'serlogin';
 
-INSERT INTO central.credencial (usuario_id, password_hash, debe_cambiar)
-SELECT usuario_id,
-       '$2a$12$WKJYp.0guvlZK7/yDmQJx.1hJT8J8rvAfaMBFE.vLUKRLIqhgETlK',
-       true
-FROM central.usuario WHERE email = 'admin@serlogin.com';
+INSERT INTO central.credencial (persona_id, hash_password, debe_cambiar)
+SELECT persona_id, '$2a$12$WKJYp.0guvlZK7/yDmQJx.1hJT8J8rvAfaMBFE.vLUKRLIqhgETlK', TRUE
+FROM central.persona WHERE email = 'admin@serlogin.com';
 
 INSERT INTO central.usuario_rol (usuario_id, rol_id)
 SELECT u.usuario_id, r.rol_id
 FROM central.usuario u
-JOIN central.rol r ON r.org_id = 1 AND r.codigo = 'admin'
-WHERE u.email = 'admin@serlogin.com';
+JOIN central.persona p ON p.persona_id = u.persona_id
+JOIN central.rol r ON r.org_id = u.org_id AND r.nombre = 'Administrador'
+WHERE p.email = 'admin@serlogin.com';
+
+COMMIT;

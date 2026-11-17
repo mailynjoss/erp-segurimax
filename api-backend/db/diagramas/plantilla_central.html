@@ -73,10 +73,10 @@ input[type=search]{font:inherit;font-size:.8rem;font-family:var(--f-mono);width:
 #wrap.drag{cursor:grabbing}
 #stage{position:absolute;top:0;left:0;transform-origin:0 0}
 svg.wires{position:absolute;top:0;left:0;overflow:visible;pointer-events:none}
-.wire{fill:none;stroke:var(--rule-2);stroke-width:1.7;opacity:.72}
+.wire{fill:none;stroke:var(--rule-2);stroke-width:1.4;opacity:.3}
 .wire.cross{stroke-dasharray:6 5}
-.wire.hub{stroke-dasharray:2 4;opacity:.42}
-.dim .wire{opacity:.07}
+.wire.hub{stroke-dasharray:2 4;opacity:.18}
+.dim .wire{opacity:.05}
 .hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:pointer}
 .hit:hover + .wire{stroke:var(--focus);stroke-width:2.4;opacity:1}
 .wire.on{stroke:var(--focus);stroke-width:3;opacity:1;stroke-dasharray:none}
@@ -151,6 +151,47 @@ svg.wires{position:absolute;top:0;left:0;overflow:visible;pointer-events:none}
 .rel .nota{display:block;font-family:var(--f-ui);font-size:.78rem;color:var(--muted);
   line-height:1.4;margin-top:.15rem}
 #close{position:absolute;top:.7rem;right:.8rem;padding:.15rem .45rem;font-size:1rem;line-height:1}
+/* ── impresión en hojas: db/diagramas/hojas.js ──
+   body.imprimir = papel blanco, texto negro y gris oscuro, líneas oscuras, sin tintes claros.
+   body.hojas    = las hojas A4 horizontales que arma hojas.js. */
+body.imprimir{--paper:#fff;--surface:#fff;--surface-2:#fff;--ink:#000;--ink-2:#111;--muted:#333;
+  --rule:#555;--rule-2:#222;--grid:#fff;--focus:#000}
+.imprimir .banda-fondo{background:none;border:1.8px dashed color-mix(in srgb,var(--c) 60%,#000)}
+.imprimir .banda-tit{color:#000!important;font-size:17px}
+.imprimir .banda-tit small{color:#222;font-size:12.5px}
+.imprimir .tb{border:1.5px solid #1a1a1a;border-top:6px solid var(--c);box-shadow:none}
+.imprimir .th{background:#dcdcdc;border-bottom:1.5px solid #1a1a1a}
+.imprimir .th b{font-size:.88rem;color:#000}
+.imprimir .th em{color:#111;font-size:.68rem;white-space:nowrap}
+.imprimir .r.multi,.imprimir .r.hi{background:#efefef}
+.imprimir .r{font-size:.78rem;min-height:23px}
+.imprimir .r+.r{border-top:1px solid #9a9a9a}
+.imprimir .r .n{color:#000}
+.imprimir .r.pk .n{font-weight:700}
+.imprimir .r .t{color:#222;font-size:.7rem}
+.imprimir .r .k{color:#000!important;font-size:.66rem;font-weight:700}
+.imprimir .more{color:#111;font-size:.68rem}
+.imprimir .wire{stroke:#222;stroke-width:2;opacity:1}
+.imprimir .wire.hub{opacity:.85}
+@page{size:A4 landscape;margin:0}
+body.hojas{overflow:visible;height:auto;background:#fff}
+html:has(body.hojas){height:auto}
+#hojas{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.hoja{position:relative;width:297mm;height:209mm;overflow:hidden;background:#fff;contain:layout paint size}
+.hoja+.hoja{break-before:page;page-break-before:always}
+.lienzo{position:absolute;left:7mm;top:6mm;width:283mm;height:190mm;overflow:hidden;outline:.3mm dashed #444;contain:layout paint size}
+.lienzo .tb{cursor:default}
+.pie{position:absolute;left:7mm;right:7mm;top:197.5mm;height:10mm;display:flex;align-items:center;gap:6mm;
+  font:500 7.5pt var(--f-mono);color:#000}
+.pie .quien{white-space:nowrap}
+.pie .quien b{font-weight:700}
+.pie .chips{display:flex;flex-wrap:wrap;gap:1mm 4mm;flex:1}
+.pie .chips span{display:inline-flex;align-items:center;gap:1.4mm}
+.pie .chips i{display:inline-block;width:3.2mm;height:3.2mm;background:var(--c);border:.2mm solid #000}
+.pie .clave{max-width:78mm;line-height:1.25;font-size:6.5pt;color:#111}
+.pie .mapa{display:grid;gap:.3mm}
+.pie .mapa u{width:4.6mm;height:2.1mm;border:.2mm solid #000;text-decoration:none;font:700 4.2pt/2.1mm var(--f-mono);text-align:center}
+.pie .mapa u.aqui{background:#000;color:#fff}
 svg.notacion{width:290px;height:auto;flex:none;color:var(--ink-2)}
 svg.notacion text{font-family:var(--f-mono);font-size:11px;fill:var(--muted)}
 @media (max-width:1500px){svg.notacion{display:none}}
@@ -232,6 +273,7 @@ const BANDAS = [
 const POS = {
   /* central — banda 0 */
   'central.organizacion'     : [0,0,0],
+  'central.persona'          : [0,0,2],
   'central.modulo'           : [0,0,1],
   'central.usuario'          : [0,1,0],
   'central.rol'              : [0,1,1],
@@ -244,10 +286,28 @@ const POS = {
   'central.audit_log'        : [0,2,5],
   'central.usuario_rol'      : [0,3,0],
   'central.rol_permiso'      : [0,3,1],
+  'central.mapeo_usuario_legado': [0,3,2],
+  'central.aplicacion'       : [0,0,3],
+  'central.cat_tipo_aplicacion'   : [0,1,3],
+  'central.cat_criticidad'        : [0,1,4],
+  'central.cat_estado_aplicacion' : [0,1,5],
+  'central.cat_entorno'           : [0,1,6],
+  'central.cat_estado_version'    : [0,1,7],
+  'central.aplicacion_version'    : [0,0,4],
+  'central.catalogo_version'      : [0,0,5],
+  'central.cat_tipo_evento'       : [0,1,8],
+  'central.cat_tipo_token_accion' : [0,1,9],
+  'central.credencial_historial'  : [0,3,3],
+  'central.token_accion'          : [0,3,4],
+  'central.factor_mfa'            : [0,3,5],
+  'central.mfa_codigo_recuperacion': [0,3,6],
   /* oauth — banda 1 */
   'oauth.credencial_cliente' : [1,0,0],
   'oauth.refresh_token'      : [1,1,0],
   'oauth.token_revocado'     : [1,1,1],
+  'oauth.codigo_autorizacion': [1,1,2],
+  'oauth.sesion'             : [1,0,1],
+  'oauth.clave_firma'        : [1,1,3],
 };
 
 /* Ancho de tarjeta y pasillos entre columnas, uno por banda. */
@@ -746,9 +806,23 @@ function encajarBanda(ns){
 
 const PARAMS = new URLSearchParams(location.hash.slice(1));
 if(PARAMS.has('captura')) document.body.classList.add('captura');
+if(PARAMS.has('volcar')) document.body.classList.add('imprimir');
 const encuadre = () => PARAMS.get('esquema') ? encajarBanda(PARAMS.get('esquema')) : encajar();
+if(PARAMS.has('cols')){ verTodas = true; const b = document.getElementById('cols'); b.setAttribute('aria-pressed', true); b.textContent = 'Solo llaves'; }
 construir(); encuadre();
+/* tamaño del plano, para quien lo vuelque a papel (db/diagramas/hojas.js --central) */
+document.body.dataset.geo = JSON.stringify({ maxX: Math.round(GEO.maxX), maxY: Math.round(GEO.maxY), izq: 210, tit: TIT_H, valle: ROWGAP_BANDA });
 addEventListener('resize', ()=>{ if(!foco) encuadre(); });
+/* #captura&volcar deja el dibujo ya construido en <script id="volcado"> (JSON) para db/diagramas/hojas.js */
+if(PARAMS.has('volcar')){
+  const v = document.createElement('script');
+  v.id = 'volcado'; v.type = 'text/plain';
+  v.textContent = JSON.stringify({
+    geo: JSON.parse(document.body.dataset.geo), generado: DATA.generado, tablas: DATA.tables.length,
+    bandas: BANDAS.map(x => [x[0], x[1]]), stage: stage.innerHTML.replace(/<\/script/gi, '<\\/script'),
+  });
+  document.body.appendChild(v);
+}
 </script>
 </body>
 </html>

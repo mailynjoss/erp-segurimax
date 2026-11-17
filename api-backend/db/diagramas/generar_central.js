@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-/* Genera docs/PLANO_BD_CENTRAL.html leyendo el catálogo de serlogin_central
+/* Genera docs/central/PLANO_BD_CENTRAL.html leyendo el catálogo de serlogin_central
    (la base de identidad, compartida por varios sistemas) en el contenedor
    que está corriendo. Hermano de generar.js, que hace lo mismo para
    serlogin_erp; no toca docs/CONTEXTO_BD_IA.md, que es solo del negocio.
@@ -68,13 +68,15 @@ if (fantasmas.length) console.warn(`  en POS pero no en la base: ${fantasmas.joi
 data.generado = new Date().toISOString().slice(0, 10);
 
 const salida = plantilla.replace('/*__DATA__*/', JSON.stringify(data));
-const destino = path.join(AQUI, '..', '..', '..', 'docs', 'PLANO_BD_CENTRAL.html');
+const carpeta = path.join(AQUI, '..', '..', '..', 'docs', 'central');
+fs.mkdirSync(carpeta, { recursive: true });
+const destino = path.join(carpeta, 'PLANO_BD_CENTRAL.html');
 fs.writeFileSync(destino, salida);
 
 const hub = data.refs.filter(r => r.to === 'central.organizacion').length;
 const actor = data.refs.filter(r => r.to === 'central.usuario' && r.fromCols !== 'usuario_id').length;
 console.log(
-  `docs/PLANO_BD_CENTRAL.html · ${data.tables.length} tablas · ${data.refs.length} FK ` +
+  `docs/central/PLANO_BD_CENTRAL.html · ${data.tables.length} tablas · ${data.refs.length} FK ` +
   `(${hub} org + ${actor} autoría no se cablean; ${data.refs.length - hub - actor} dibujadas) ` +
   `· ${sinNota ? sinNota + ' sin nota' : 'todas anotadas'} · ${(salida.length / 1024).toFixed(0)} kB`
 );

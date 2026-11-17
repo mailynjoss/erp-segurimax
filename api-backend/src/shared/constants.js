@@ -1,8 +1,0 @@
-module.exports = {
-  EMPRESA: 'SERLOGIN SERVICIO DE MOVILIZACION SAS',
-  COD_BODEGA: {
-    PRINCIPAL: '377',
-    MALETA_MANTENIMIENTO: '385',
-  },
-  IVA: 0.15,
-};

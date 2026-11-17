@@ -316,48 +316,91 @@ SELECT prueba.comprobar('RLS: SERLOGIN ve los vehículos de todas las organizaci
 RESET ROLE;
 
 -- ── v3.1: tablas y reglas nuevas ───────────────────────────────────────
+-- Datos propios de este bloque (se crean como superusuario; RLS no aplica)
+INSERT INTO inventario.categoria(categoria_id,org_id,nombre) VALUES (1,1,'Repuestos');
+-- vehículo propio para odómetro y aceite (el 1 quedó de baja en las pruebas anteriores)
+INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa,modelo,km_actuales) VALUES (20,1,1,'DEF-456','XTZ 125',10600);
+INSERT INTO flota.mantenimiento_ejecutado(org_id,vehiculo_id,regla_id,km_ejecucion,fecha)
+  VALUES (1,20,(SELECT regla_id FROM flota.regla_mantenimiento WHERE org_id=1 AND tipo_servicio_id=1),10600,current_date);
+
 SET ROLE serlogin_app;
-SELECT set_config('app.org_id', '1', true);
-SELECT set_config('app.usuario_id', '1', true);
+SELECT set_config('app.org_id', '1', true), set_config('app.usuario_id', '10', true);
 
--- comun.parametro: filas de catálogo cargadas
-SELECT prueba.comprobar('parametro: ciclo_km existe',   $q$SELECT valor = '3000' FROM comun.parametro WHERE clave='ciclo_km'$q$);
-SELECT prueba.comprobar('parametro: ciclo_dias existe',  $q$SELECT valor = '90'   FROM comun.parametro WHERE clave='ciclo_dias'$q$);
-SELECT prueba.comprobar('parametro: aviso_pct existe',   $q$SELECT valor = '0.80' FROM comun.parametro WHERE clave='aviso_pct'$q$);
+-- comun.parametro: lo sembró el DDL; la app lo lee pero no lo cambia
+SELECT prueba.comprobar('parametro: ciclo_km lo lee la app',  $q$SELECT valor = '3000' FROM comun.parametro WHERE clave='ciclo_km'$q$);
+SELECT prueba.comprobar('parametro: ciclo_dias lo lee la app', $q$SELECT valor = '90'   FROM comun.parametro WHERE clave='ciclo_dias'$q$);
+SELECT prueba.comprobar('parametro: aviso_pct lo lee la app',  $q$SELECT valor = '0.80' FROM comun.parametro WHERE clave='aviso_pct'$q$);
+SELECT prueba.comprobar('parametro: la app no puede cambiar el ciclo del aceite',
+  $q$WITH u AS (UPDATE comun.parametro SET valor='9999' WHERE clave='ciclo_km' RETURNING 1) SELECT count(*) = 0 FROM u$q$);
 
--- inventario.categoria: campo excluida_de_conteo
-SELECT prueba.comprobar('categoria: excluida_de_conteo existe y es FALSE por defecto',
+-- inventario.categoria
+SELECT prueba.comprobar('categoria: excluida_de_conteo es FALSE por defecto',
   $q$SELECT excluida_de_conteo = FALSE FROM inventario.categoria WHERE categoria_id = 1$q$);
 
--- comun.cierre_mes: mes cerrado bloquea INSERT en movimiento
-SELECT prueba.probar('cierre_mes: INSERT en mes cerrado falla', 'falla',
-  $q$INSERT INTO comun.cierre_mes(mes, org_id, cerrado_por) VALUES ('2026-08-01', 1, 1);
-     INSERT INTO inventario.movimiento(org_id, tipo, numero, fecha, bodega_destino_id)
-     VALUES (1,'inventario_inicial','TEST-CERRADO','2026-08-15',1)$q$);
+-- cierre de mes: bloquea movimiento, orden, compra y odómetro del mes cerrado (RF-21)
+SELECT prueba.probar('cierre_mes: la app cierra agosto', 'acepta',
+  $q$INSERT INTO comun.cierre_mes(org_id, mes, cerrado_por) VALUES (1, '2026-08-01', 10)$q$);
+SELECT prueba.probar('cierre_mes: el mes debe ser día 1', 'rechaza',
+  $q$INSERT INTO comun.cierre_mes(org_id, mes, cerrado_por) VALUES (1, '2026-07-15', 10)$q$, 'ck_cierre_mes_primer_dia');
+SELECT prueba.probar('cierre_mes: movimiento en el mes cerrado', 'rechaza',
+  $q$INSERT INTO inventario.movimiento(org_id,tipo,numero,fecha,bodega_destino_id) VALUES (1,'inventario_inicial','','2026-08-15',1)$q$, 'cerrado');
+SELECT prueba.probar('cierre_mes: orden de trabajo en el mes cerrado', 'rechaza',
+  $q$INSERT INTO inventario.orden_trabajo(org_id,numero,vehiculo_id,tipo_servicio_id,tecnico_id,maleta_id,km_apertura,fecha_apertura)
+     VALUES (1,'',1,1,11,2,20000,'2026-08-10 09:00-05')$q$, 'cerrado');
+SELECT prueba.probar('cierre_mes: compra en el mes cerrado', 'rechaza',
+  $q$INSERT INTO inventario.compra(org_id,proveedor_id,origen,numero_factura,fecha) VALUES (1,1,'manual','N-AGO','2026-08-20')$q$, 'cerrado');
+SELECT prueba.probar('cierre_mes: odómetro en el mes cerrado', 'rechaza',
+  $q$INSERT INTO flota.odometro(org_id,vehiculo_id,fecha,km,fuente) VALUES (1,20,'2026-08-31',100,'manual')$q$, 'cerrado');
+SELECT prueba.probar('cierre_mes: septiembre sigue abierto', 'acepta',
+  $q$INSERT INTO inventario.compra(org_id,proveedor_id,origen,numero_factura,fecha) VALUES (1,1,'manual','N-SEP','2026-09-20')$q$);
 
--- flota.odometro: lectura normal actualiza km_actuales
-SELECT prueba.probar('odometro: lectura coherente acepta', 'acepta',
-  $q$INSERT INTO flota.odometro(org_id, vehiculo_id, fecha, km, fuente)
-     VALUES (1, 1, CURRENT_DATE, 99999, 'manual')$q$);
-SELECT prueba.comprobar('odometro: km_actuales del vehiculo 1 se actualizó',
-  $q$SELECT km_actuales >= 99999 FROM flota.vehiculo WHERE vehiculo_id=1$q$);
+-- odómetro: lectura coherente sube el km; un retroceso del GPS queda marcado y no lo baja
+SELECT prueba.probar('odometro: lectura manual coherente', 'acepta',
+  $q$INSERT INTO flota.odometro(org_id,vehiculo_id,fecha,km,fuente) VALUES (1,20,'2026-10-01',11000,'manual')$q$);
+SELECT prueba.comprobar('odometro: subió el km del vehículo a 11000',
+  $q$SELECT km_actuales = 11000 FROM flota.vehiculo WHERE vehiculo_id=20$q$);
+SELECT prueba.probar('odometro: GPS 12000', 'acepta',
+  $q$INSERT INTO flota.odometro(org_id,vehiculo_id,fecha,km,fuente) VALUES (1,20,'2026-10-02',12000,'gps')$q$);
+SELECT prueba.probar('odometro: GPS retrocede a 11500', 'acepta',
+  $q$INSERT INTO flota.odometro(org_id,vehiculo_id,fecha,km,fuente) VALUES (1,20,'2026-10-03',11500,'gps')$q$);
+SELECT prueba.comprobar('odometro: el retroceso quedó incoherente y el km sigue en 12000',
+  $q$SELECT (SELECT incoherente FROM flota.odometro WHERE vehiculo_id=20 AND fecha='2026-10-03')
+        AND (SELECT km_actuales FROM flota.vehiculo WHERE vehiculo_id=20) = 12000$q$);
+SELECT prueba.probar('odometro: misma fecha y fuente repetida', 'rechaza',
+  $q$INSERT INTO flota.odometro(org_id,vehiculo_id,fecha,km,fuente) VALUES (1,20,'2026-10-02',12100,'gps')$q$, 'uq_odometro');
 
--- flota.novedad: cierre requiere cerrado_en
-SELECT prueba.probar('novedad: cerrada sin cerrado_en falla', 'falla',
-  $q$INSERT INTO flota.novedad(org_id, vehiculo_id, descripcion, estado)
-     VALUES (1, 1, 'Prueba novedad cerrada sin fecha', 'cerrada')$q$);
+-- novedades
+SELECT prueba.probar('novedad: abierta con vehículo', 'acepta',
+  $q$INSERT INTO flota.novedad(org_id,vehiculo_id,descripcion) VALUES (1,1,'Ruido en la cadena')$q$);
+SELECT prueba.probar('novedad: cerrada sin fecha de cierre', 'rechaza',
+  $q$INSERT INTO flota.novedad(org_id,vehiculo_id,descripcion,estado) VALUES (1,1,'Prueba','cerrada')$q$, 'ck_novedad_cierre');
+SELECT prueba.probar('novedad: sin vehículo ni conductor', 'rechaza',
+  $q$INSERT INTO flota.novedad(org_id,descripcion) VALUES (1,'sin sujeto')$q$, 'ck_novedad_sujeto');
+SELECT prueba.probar('novedad: vehículo de otra organización', 'rechaza',
+  $q$INSERT INTO flota.novedad(org_id,vehiculo_id,descripcion) VALUES (1,3,'ajeno')$q$, 'fk_novedad_vehiculo_id_org');
 
--- flota.novedad: requiere vehículo o conductor
-SELECT prueba.probar('novedad: sin vehiculo_id ni conductor_id falla', 'falla',
-  $q$INSERT INTO flota.novedad(org_id, descripcion)
-     VALUES (1, 'sin sujeto')$q$);
+-- informes: varios borradores conviven; un número emitido no se repite
+SELECT prueba.probar('informe: primer borrador sin número', 'acepta',
+  $q$INSERT INTO comun.informe(org_id,tipo,asunto) VALUES (1,'INFORME','Borrador 1')$q$);
+SELECT prueba.probar('informe: segundo borrador sin número', 'acepta',
+  $q$INSERT INTO comun.informe(org_id,tipo,asunto) VALUES (1,'INFORME','Borrador 2')$q$);
+SELECT prueba.probar('informe: número confirmado', 'acepta',
+  $q$INSERT INTO comun.informe(org_id,numero,tipo,asunto,estado) VALUES (1,'INFORME N.º 0014-2026-SRLG','INFORME','Emitido','emitido')$q$);
+SELECT prueba.probar('informe: mismo número repetido', 'rechaza',
+  $q$INSERT INTO comun.informe(org_id,numero,tipo,asunto,estado) VALUES (1,'INFORME N.º 0014-2026-SRLG','INFORME','Duplicado','emitido')$q$, 'uq_informe_numero');
 
--- comun.informe: número único por organización
-SELECT prueba.probar('informe: insertar borrador sin número acepta', 'acepta',
-  $q$INSERT INTO comun.informe(org_id, tipo, asunto) VALUES (1,'INFORME','Prueba duplicado NULL')$q$);
-SELECT prueba.probar('informe: segundo borrador sin número acepta (NULLS NOT DISTINCT)',
-  'acepta',
-  $q$INSERT INTO comun.informe(org_id, tipo, asunto) VALUES (1,'INFORME','Prueba duplicado NULL 2')$q$);
+-- aceite por modelo
+SELECT prueba.probar('modelo_lubricante: XTZ 125 usa el producto 2', 'acepta',
+  $q$INSERT INTO flota.modelo_lubricante(org_id,modelo,producto_id) VALUES (1,'XTZ 125',2)$q$);
+SELECT prueba.probar('modelo_lubricante: mismo modelo en minúsculas', 'rechaza',
+  $q$INSERT INTO flota.modelo_lubricante(org_id,modelo,producto_id) VALUES (1,'xtz 125',2)$q$, 'uq_modelo_lubricante');
+
+-- estado del aceite
+-- el cambio de aceite quedó en km 10600 (orden cerrada arriba); el vehículo va en 12000
+SELECT prueba.comprobar('v_estado_aceite: 1400 km recorridos, quedan 1600 y está al día',
+  $q$SELECT km_recorridos = 1400 AND km_restantes = 1600 AND estado = 'al_dia' FROM flota.v_estado_aceite WHERE vehiculo_id = 20$q$);
+SELECT prueba.comprobar('v_estado_aceite: el vehículo de otra organización no aparece',
+  $q$SELECT count(*) = 0 FROM flota.v_estado_aceite WHERE vehiculo_id = 3$q$);
 
 RESET ROLE;
 

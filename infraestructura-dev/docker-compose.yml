@@ -1,0 +1,70 @@
+# Servidor de desarrollo SERLOGIN ERP — liviano (VPS 2 vCPU / 4 GB)
+# Gitea (SQLite) + Postgres de desarrollo + Caddy (HTTPS automático)
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [gitea]
+
+  gitea:
+    image: gitea/gitea:1.22
+    restart: unless-stopped
+    environment:
+      - USER_UID=1000
+      - USER_GID=1000
+      - GITEA__database__DB_TYPE=sqlite3
+      - GITEA__server__DOMAIN=${GIT_DOMAIN}
+      - GITEA__server__ROOT_URL=https://${GIT_DOMAIN}/
+      - GITEA__server__SSH_DOMAIN=${GIT_DOMAIN}
+      - GITEA__server__SSH_PORT=2222
+      - GITEA__service__DISABLE_REGISTRATION=true      # solo cuentas creadas por ti
+      - GITEA__service__REQUIRE_SIGNIN_VIEW=true       # nada es público
+      - GITEA__actions__ENABLED=true
+      - GITEA__security__INSTALL_LOCK=true
+    volumes:
+      - gitea_data:/data
+    ports:
+      - "2222:22"        # git por SSH (limitar por firewall/VPN si se quiere)
+    expose:
+      - "3000"
+
+  runner:
+    image: gitea/act_runner:latest
+    restart: unless-stopped
+    depends_on: [gitea]
+    environment:
+      - GITEA_INSTANCE_URL=http://gitea:3000
+      - GITEA_RUNNER_REGISTRATION_TOKEN=${RUNNER_TOKEN}
+      - GITEA_RUNNER_NAME=runner-dev
+      - GITEA_RUNNER_LABELS=ubuntu-latest:docker://node:20-bookworm
+    volumes:
+      - runner_data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    profiles: ["ci"]     # se activa después: docker compose --profile ci up -d
+
+  postgres-dev:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=serlogin_dev
+      - POSTGRES_PASSWORD=${PG_DEV_PASSWORD}
+      - POSTGRES_DB=serlogin_dev
+    volumes:
+      - pg_dev:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5433:5432"   # solo local; acceso externo por túnel SSH
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=40"]
+
+volumes:
+  caddy_data:
+  caddy_config:
+  gitea_data:
+  runner_data:
+  pg_dev:

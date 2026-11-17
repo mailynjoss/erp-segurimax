@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guía del DDL SERLOGIN</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f2f4f6; --panel:#ffffff; --panel2:#eaeef2; --line:#d3dae1; --text:#1b2530; --muted:#5a6776;
+  --gold:#946a0f; --gold-soft:#f4ead0; --teal:#17607b; --teal-soft:#dcedf3; --ok:#1c744a; --ok-soft:#dcf0e5;
+  --bad:#a8322b; --bad-soft:#f8e1de; --code:#e8edf2;
+  --f-display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;
+  --f-body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#11161c; --panel:#192029; --panel2:#212a35; --line:#2d3743; --text:#e5eaf0; --muted:#9aa7b5;
+    --gold:#e2b552; --gold-soft:#3a3120; --teal:#74c4e0; --teal-soft:#1b3340; --ok:#6bd69f; --ok-soft:#1b3328;
+    --bad:#ff8f84; --bad-soft:#3d2321; --code:#232d38;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#11161c; --panel:#192029; --panel2:#212a35; --line:#2d3743; --text:#e5eaf0; --muted:#9aa7b5;
+  --gold:#e2b552; --gold-soft:#3a3120; --teal:#74c4e0; --teal-soft:#1b3340; --ok:#6bd69f; --ok-soft:#1b3328;
+  --bad:#ff8f84; --bad-soft:#3d2321; --code:#232d38;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 var(--f-body)}
+code,.mono{font-family:var(--f-mono);font-size:.88em}
+code{background:var(--code);padding:.1em .38em;border-radius:4px}
+a{color:var(--teal)}
+.shell{display:grid;grid-template-columns:240px minmax(0,1fr);max-width:1240px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;padding:28px 18px 28px 20px;border-right:1px solid var(--line)}
+nav.toc .brand{font:700 15px/1.2 var(--f-display);letter-spacing:.01em}
+nav.toc .brand small{display:block;font:500 12px var(--f-body);color:var(--muted);margin-top:4px}
+nav.toc ol{list-style:none;margin:22px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
+nav.toc a{display:block;padding:6px 10px;border-radius:6px;color:var(--muted);text-decoration:none;font-size:14px}
+nav.toc a:hover,nav.toc a:focus-visible{background:var(--panel2);color:var(--text);outline:none}
+main{padding:34px clamp(16px,4vw,48px) 80px;min-width:0}
+header.hero{border-bottom:3px solid var(--gold);padding-bottom:22px;margin-bottom:8px}
+h1{font:700 clamp(28px,4.4vw,44px)/1.08 var(--f-display);margin:0 0 10px;text-wrap:balance}
+header.hero p{margin:0;max-width:62ch;color:var(--muted)}
+.stamp{display:flex;flex-wrap:wrap;gap:8px 10px;margin-top:16px}
+.stamp span{font:500 12px var(--f-mono);padding:4px 9px;border:1px solid var(--line);border-radius:5px;background:var(--panel)}
+section{margin-top:46px}
+h2{font:700 clamp(21px,2.6vw,28px)/1.2 var(--f-display);margin:0 0 6px;text-wrap:balance}
+h3{font:600 17px/1.3 var(--f-display);margin:26px 0 8px}
+.lede{color:var(--muted);max-width:68ch;margin:0 0 18px}
+.grid{display:grid;gap:14px}
+.two{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.box h4{margin:0 0 8px;font:600 15px var(--f-display)}
+.box p{margin:6px 0;font-size:15px}
+.dbmap{display:grid;grid-template-columns:1fr 64px 2fr;gap:0;align-items:stretch}
+.db{background:var(--panel);border:1.5px solid var(--text);border-radius:10px;padding:14px 16px}
+.db>h4{margin:0 0 2px;font:600 15px var(--f-mono)}
+.db>small{color:var(--muted);display:block;margin-bottom:10px;font-size:13px}
+.schemas{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.sch{background:var(--panel2);border-radius:7px;padding:8px 10px;font-size:13px}
+.sch b{display:block;font:500 13px var(--f-mono)}
+.sch span{color:var(--muted)}
+.sch.new{outline:1.5px dashed var(--gold)}
+.link{display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--muted);font-size:11px;text-align:center;padding:0 4px}
+.link i{display:block;width:100%;height:2px;background:repeating-linear-gradient(90deg,var(--muted) 0 6px,transparent 6px 10px);margin:6px 0}
+@media (max-width:760px){.dbmap{grid-template-columns:1fr}.link{padding:10px 0}.link i{width:2px;height:28px;background:repeating-linear-gradient(180deg,var(--muted) 0 6px,transparent 6px 10px)}}
+.counts{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0 0}
+.counts div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 14px;min-width:110px}
+.counts b{display:block;font:700 22px var(--f-display);font-variant-numeric:tabular-nums}
+.counts span{font-size:12px;color:var(--muted)}
+.finder{display:flex;gap:10px;margin:6px 0 14px}
+.finder input{flex:1;min-width:0;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);font:15px var(--f-body)}
+.finder input:focus{outline:2px solid var(--teal);outline-offset:1px}
+details.schema{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:10px}
+details.schema>summary{cursor:pointer;list-style:none;padding:12px 16px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+details.schema>summary::-webkit-details-marker{display:none}
+details.schema>summary::before{content:"▸";color:var(--muted);transition:transform .15s}
+details.schema[open]>summary::before{transform:rotate(90deg)}
+details.schema>summary b{font:600 15px var(--f-mono)}
+details.schema>summary span{color:var(--muted);font-size:14px}
+details.schema>summary em{margin-left:auto;font:500 12px var(--f-mono);font-style:normal;color:var(--muted)}
+.tbls{padding:0 16px 14px;display:grid;gap:6px}
+.t{display:grid;grid-template-columns:minmax(150px,230px) 1fr;gap:4px 14px;padding:7px 0;border-top:1px solid var(--line);font-size:14.5px}
+.t:first-child{border-top:0}
+.t code{align-self:start;justify-self:start}
+.t.hide{display:none}
+.tag{display:inline-block;font:500 11px var(--f-mono);padding:1px 6px;border-radius:4px;margin-left:6px;vertical-align:1px}
+.tag.new{background:var(--gold-soft);color:var(--gold)}
+@media (max-width:620px){.t{grid-template-columns:1fr}}
+.flow{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 18px 8px;margin:16px 0}
+.flow>h3{margin-top:0}
+.flow>p.what{margin:0 0 14px;color:var(--muted);font-size:15px;max-width:70ch}
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px;counter-reset:paso}
+.step{position:relative;background:var(--panel2);border-radius:9px;padding:12px 13px 13px 44px;border-top:3px solid var(--teal);font-size:14px;counter-increment:paso}
+.step.base{border-top-color:var(--gold)}
+.step::before{content:counter(paso);position:absolute;left:12px;top:12px;width:22px;height:22px;border-radius:50%;background:var(--teal);color:var(--panel);font:600 12px/22px var(--f-mono);text-align:center}
+.step.base::before{background:var(--gold)}
+.who{display:block;font:600 11px var(--f-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--teal)}
+.step.base .who{color:var(--gold)}
+.step b.a{display:block;font:600 15px var(--f-display);line-height:1.25;margin:2px 0 6px}
+.rej,.okk{display:block;margin-top:8px}
+.rej{background:var(--bad-soft);color:var(--bad);border-radius:6px;padding:5px 8px;font-size:12.5px}
+.rej::before{content:"Rechaza · ";font-weight:600}
+.okk{background:var(--ok-soft);color:var(--ok);border-radius:6px;padding:5px 8px;font-size:12.5px}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin:2px 0 6px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.states{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:10px 0 16px}
+.st{font:500 12.5px var(--f-mono);padding:4px 10px;border-radius:999px;border:1.5px solid var(--text);background:var(--panel)}
+.st.end{border-style:dashed;color:var(--muted);border-color:var(--muted)}
+.ar{color:var(--muted);font-size:12px}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+.tw{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+th,td{text-align:left;padding:9px 13px;border-top:1px solid var(--line);vertical-align:top}
+thead th{border-top:0;background:var(--panel2);font:600 12px var(--f-mono);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+td code{white-space:nowrap}
+pre{background:var(--code);padding:12px 14px;border-radius:8px;overflow-x:auto;font:13px/1.55 var(--f-mono);margin:8px 0}
+.callout{border-left:4px solid var(--gold);background:var(--gold-soft);padding:12px 16px;border-radius:0 8px 8px 0;margin:14px 0;font-size:15px}
+.callout.bad{border-color:var(--bad);background:var(--bad-soft)}
+.callout b{font-family:var(--f-display)}
+ul.plain{margin:6px 0;padding-left:20px}
+ul.plain li{margin:4px 0}
+footer{margin-top:60px;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:14px}
+@media (max-width:900px){
+  .shell{grid-template-columns:1fr}
+  nav.toc{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:14px 16px}
+  nav.toc ol{flex-direction:row;overflow-x:auto;margin-top:12px;gap:4px}
+  nav.toc a{white-space:nowrap}
+}
+@page{size:A4;margin:14mm}
+@media print{
+  body{background:#fff;font-size:11.5pt}
+  nav.toc,.finder{display:none}
+  .shell{display:block}
+  main{padding:0}
+  section{break-inside:auto}
+  .flow,.box,.t,.states,.callout{break-inside:avoid;page-break-inside:avoid}
+  h2,h3{break-after:avoid;page-break-after:avoid}
+  .steps{grid-template-columns:repeat(2,1fr)}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}details.schema>summary::before{transition:none}}
+a:focus-visible,summary:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="shell">
+<nav class="toc" aria-label="Contenido">
+  <div class="brand">Guía del DDL<small>SERLOGIN ERP · versión 3.1</small></div>
+  <ol>
+    <li><a href="#mapa">1 · Mapa general</a></li>
+    <li><a href="#tablas">2 · Esquemas y tablas</a></li>
+    <li><a href="#flujos">3 · Flujos de proceso</a></li>
+    <li><a href="#estados">4 · Ciclos de vida</a></li>
+    <li><a href="#reglas">5 · Reglas de la base</a></li>
+    <li><a href="#tenant">6 · Aislamiento por organización</a></li>
+    <li><a href="#usar">7 · Cargar y probar</a></li>
+    <li><a href="#estado">8 · Estado y pendientes</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="hero">
+  <h1>Guía de estudio del DDL de SERLOGIN ERP</h1>
+  <p>Cómo está armada la base de datos, qué tabla guarda qué, y qué hace la base por sí sola en cada proceso: compras, bodegas, órdenes de trabajo, odómetro y cierre de mes.</p>
+  <div class="stamp"><span>PostgreSQL 16</span><span>ddl_completo.sql v3.1</span><span>verificado 2026-10-20</span></div>
+</header>
+
+<section id="mapa">
+  <h2>1 · Mapa general</h2>
+  <p class="lede">Son dos bases en el mismo servidor. La de identidad se comparte con otros sistemas; la del negocio guarda todo lo operativo. Entre ellas no hay claves foráneas: el negocio guarda una copia mínima de organizaciones y usuarios, con los mismos ids.</p>
+  <div class="dbmap">
+    <div class="db">
+      <h4>serlogin_central</h4>
+      <small>Identidad y permisos · compartida</small>
+      <div class="schemas">
+        <div class="sch"><b>central</b><span>13 tablas</span></div>
+        <div class="sch"><b>oauth</b><span>3 tablas</span></div>
+      </div>
+    </div>
+    <div class="link"><span>copia de ids</span><i></i><span>sin FK</span></div>
+    <div class="db">
+      <h4>serlogin_erp</h4>
+      <small>Negocio · multi-organización</small>
+      <div class="schemas">
+        <div class="sch"><b>registry</b><span>2 · réplica de central</span></div>
+        <div class="sch"><b>comun</b><span>8 · archivos, numeración, cierre</span></div>
+        <div class="sch"><b>comercial</b><span>6 · planes y cobros</span></div>
+        <div class="sch"><b>clientes</b><span>8 · cooperativas, SRI</span></div>
+        <div class="sch"><b>inventario</b><span>18 · bodegas, kardex, OT</span></div>
+        <div class="sch"><b>flota</b><span>20 · vehículos, GPS, aceite</span></div>
+        <div class="sch"><b>incidentes</b><span>5 · robos, siniestros</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="counts" aria-label="Conteos verificados en una base recién cargada">
+    <div><b>83</b><span>tablas (16 + 67)</span></div>
+    <div><b>8</b><span>vistas</span></div>
+    <div><b>38</b><span>funciones (ERP)</span></div>
+    <div><b>85</b><span>triggers (ERP)</span></div>
+    <div><b>73</b><span>FK compuestas</span></div>
+    <div><b>80</b><span>políticas RLS (ERP)</span></div>
+  </div>
+  <div class="callout"><b>Dato de contexto.</b> La plataforma se reconoce por <code>organizacion.tipo = 'serlogin'</code>. Esa organización ve todas las demás; cada cooperativa solo ve lo suyo.</div>
+</section>
+
+<section id="tablas">
+  <h2>2 · Esquemas y tablas</h2>
+  <p class="lede">Busca por nombre de tabla o por palabra. Las marcadas <span class="tag new">v3.1</span> se agregaron en esta versión.</p>
+  <div class="finder"><input id="q" type="search" placeholder="Buscar: kardex, maleta, odómetro, factura…" aria-label="Buscar tabla"></div>
+  <div id="catalogo"></div>
+</section>
+
+<section id="flujos">
+  <h2>3 · Flujos de proceso</h2>
+  <p class="lede">Cada flujo muestra quién actúa y qué hace la base por su cuenta. La app nunca escribe el kardex ni el stock: crea un movimiento y lo confirma; el resto lo hace un trigger. Los mismos procesos dibujados por carriles, con decisiones y rechazos, están en <a href="DIAGRAMAS_FLUJOS_SERLOGIN_v3.1.html">DIAGRAMAS_FLUJOS_SERLOGIN_v3.1.html</a>.</p>
+  <div class="legend"><span><i style="background:var(--teal)"></i>Lo hace una persona o la app</span><span><i style="background:var(--gold)"></i>Lo hace la base sola</span><span><i style="background:var(--bad-soft)"></i>Lo que la base rechaza</span></div>
+
+  <article class="flow">
+    <h3>3.1 · Compra de repuestos hasta el stock</h3>
+    <p class="what">La factura entra una vez y se ingresa a bodega por líneas. El stock se mueve solo al confirmar el ingreso.</p>
+    <ol class="steps">
+      <li class="step"><span class="who">Compras</span><b class="a">Registrar la compra</b>Factura por XML, clave de acceso o a mano. Queda pendiente.<span class="okk">Las líneas guardan cantidad en unidad del proveedor y factor de conversión.</span></li>
+      <li class="step"><span class="who">Bodega</span><b class="a">Crear el ingreso</b>Un movimiento de tipo ingreso a la bodega principal, con cada línea ligada a su línea de factura.<span class="rej">ingresar más de lo facturado.</span></li>
+      <li class="step base"><span class="who">Base</span><b class="a">Al confirmar</b>Escribe el kardex, suma al stock y recalcula el costo promedio ponderado.<span class="rej">editar el kardex o escribir el stock a mano.</span></li>
+      <li class="step base"><span class="who">Base</span><b class="a">Compra recibida</b>Cuando todo se ingresó, la compra pasa a recibida y la factura ya no se puede editar.</li>
+    </ol>
+  </article>
+
+  <article class="flow">
+    <h3>3.2 · De la bodega principal a la maleta del técnico</h3>
+    <p class="what">Cada técnico tiene una sola maleta. El stock se mueve de inmediato, pero el técnico debe confirmar que lo recibió.</p>
+    <ol class="steps">
+      <li class="step"><span class="who">Jefe de bodega</span><b class="a">Crear la transferencia</b>Origen: principal. Destino: maleta del técnico.<span class="rej">transferir más de lo que hay.</span></li>
+      <li class="step base"><span class="who">Base</span><b class="a">Mover el stock</b>Resta en la principal, suma en la maleta y deja el movimiento por confirmar.</li>
+      <li class="step"><span class="who">Técnico</span><b class="a">Confirmar recepción</b>Solo el técnico dueño de esa maleta puede hacerlo.<span class="rej">que lo confirme el jefe en su nombre.</span></li>
+      <li class="step"><span class="who">Bodega</span><b class="a">Devolver lo no usado</b>Es otra transferencia, de la maleta a la principal.</li>
+    </ol>
+  </article>
+
+  <article class="flow">
+    <h3>3.3 · Orden de trabajo: del taller al mantenimiento registrado</h3>
+    <p class="what">Los repuestos se descuentan de la maleta al cerrar la orden, al costo promedio vigente. Anular una orden cerrada devuelve los repuestos.</p>
+    <ol class="steps">
+      <li class="step"><span class="who">Técnico</span><b class="a">Abrir la orden</b>Vehículo, servicio, su maleta y el km de apertura. El vehículo pasa a taller.<span class="rej">maleta de otro técnico, km menor al del vehículo, vehículo de baja, segunda orden abierta.</span></li>
+      <li class="step"><span class="who">Técnico</span><b class="a">Registrar el trabajo</b>Repuestos, servicios y mano de obra. <span class="tag new">v3.1</span> Mediciones del acta: mm de llantas, batería, compresión, bujía, PDF.</li>
+      <li class="step base"><span class="who">Base · al cerrar</span><b class="a">Descontar de la maleta</b>Crea el movimiento de la orden y fija el costo real de cada repuesto.<span class="rej">cerrar sin km de cierre, o si la maleta no alcanza.</span></li>
+      <li class="step base"><span class="who">Base</span><b class="a">Vehículo y mantenimiento</b>Vuelve a operativo, el km sube al de cierre y se guarda el mantenimiento con su próximo km y fecha.</li>
+      <li class="step base"><span class="who">Base · si se anula</span><b class="a">Devolver repuestos</b>Los repuestos regresan a la maleta.</li>
+    </ol>
+  </article>
+
+  <article class="flow">
+    <h3>3.4 · Conteo físico y ajuste</h3>
+    <p class="what">Contar es un proceso con dos personas. La bodega queda bloqueada mientras dura.</p>
+    <ol class="steps">
+      <li class="step base"><span class="who">Base</span><b class="a">Abrir el conteo</b>Carga el stock del sistema por producto y bloquea la bodega.<span class="rej">mover stock en esa bodega mientras se cuenta.</span></li>
+      <li class="step"><span class="who">Quien cuenta</span><b class="a">Anotar lo contado</b>La diferencia se calcula sola. Cada diferencia lleva su explicación.<span class="rej">cerrar con una diferencia sin observación.</span></li>
+      <li class="step"><span class="who">Otra persona</span><b class="a">Aprobar</b>Debe ser distinta de quien contó.<span class="rej">que quien contó apruebe.</span></li>
+      <li class="step base"><span class="who">Base</span><b class="a">Generar el ajuste</b>Crea y confirma el movimiento de ajuste; el stock queda igual a lo contado.</li>
+    </ol>
+  </article>
+
+  <article class="flow">
+    <h3>3.5 · Odómetro y control de aceite <span class="tag new">v3.1</span></h3>
+    <p class="what">Cada lectura se conserva con su fuente. El GPS manda, pero una lectura que retrocede se guarda marcada y no baja el kilometraje.</p>
+    <ol class="steps">
+      <li class="step"><span class="who">Monitoreo / GPS</span><b class="a">Registrar la lectura</b>Fecha, km y fuente: gps, orden o manual. Una por vehículo, fecha y fuente.<span class="rej">repetir fecha y fuente.</span></li>
+      <li class="step base"><span class="who">Base</span><b class="a">Validar</b>Un GPS menor al GPS anterior queda como incoherente. Si es coherente y mayor, actualiza el km del vehículo.</li>
+      <li class="step base"><span class="who">Base · vista</span><b class="a">Estado del aceite</b>Con ciclo_km, ciclo_dias y aviso_pct calcula km y días restantes y el estado: al día, preventivo o vencido.</li>
+      <li class="step"><span class="who">Taller</span><b class="a">Cambio de aceite</b>Al cerrar la orden queda el mantenimiento y el ciclo vuelve a empezar.<span class="okk">El aceite de cada modelo sale de <code>modelo_lubricante</code>.</span></li>
+    </ol>
+  </article>
+
+  <article class="flow">
+    <h3>3.6 · Cierre de mes <span class="tag new">v3.1</span></h3>
+    <p class="what">Un mes cerrado es de solo lectura. Cada organización cierra el suyo.</p>
+    <ol class="steps">
+      <li class="step"><span class="who">Responsable</span><b class="a">Cerrar el mes</b>Una fila en <code>cierre_mes</code> con el primer día del mes, cifras y huella del inventario.<span class="rej">una fecha que no sea día 1.</span></li>
+      <li class="step base"><span class="who">Base</span><b class="a">Bloquear</b>Impide crear o cambiar movimientos, órdenes, compras y odómetros con fecha en ese mes.<span class="rej">cualquier registro fechado en el mes cerrado.</span></li>
+      <li class="step"><span class="who">Responsable</span><b class="a">Corregir después</b>Las correcciones se hacen con fecha de un mes abierto, nunca editando el cerrado.</li>
+    </ol>
+  </article>
+</section>
+
+<section id="estados">
+  <h2>4 · Ciclos de vida</h2>
+  <p class="lede">Los saltos que no están en estas cadenas, la base los rechaza.</p>
+  <h3>Movimiento de inventario</h3>
+  <div class="states" role="img" aria-label="borrador a confirmado o por confirmar; por confirmar a confirmado; confirmado a anulado">
+    <span class="st">borrador</span><span class="ar">→</span><span class="st">confirmado</span><span class="ar">o →</span><span class="st">por_confirmar</span><span class="ar">→</span><span class="st">confirmado</span><span class="ar">→</span><span class="st end">anulado</span>
+  </div>
+  <p class="lede" style="margin-top:-6px">Por confirmar existe solo en transferencias a una maleta. Un movimiento confirmado no se borra: se anula.</p>
+  <h3>Orden de trabajo</h3>
+  <div class="states" role="img" aria-label="abierta, en proceso, cerrada, anulada">
+    <span class="st">abierta</span><span class="ar">→</span><span class="st">en_proceso</span><span class="ar">→</span><span class="st">cerrada</span><span class="ar">→</span><span class="st end">anulada</span>
+  </div>
+  <p class="lede" style="margin-top:-6px">Una orden cerrada solo puede anularse. Una anulada no vuelve.</p>
+  <h3>Conteo físico</h3>
+  <div class="states" role="img" aria-label="abierto, contado, aprobado o rechazado">
+    <span class="st">abierto</span><span class="ar">→</span><span class="st">contado</span><span class="ar">→</span><span class="st">aprobado</span><span class="ar">o</span><span class="st end">rechazado</span>
+  </div>
+</section>
+
+<section id="reglas">
+  <h2>5 · Reglas que impone la base</h2>
+  <p class="lede">Estas reglas no dependen de la aplicación: aunque alguien escriba SQL directo, la base las aplica. Cada una tiene su caso en <code>db/pruebas/integridad.sql</code>.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Regla</th><th>Dónde vive</th></tr></thead>
+    <tbody>
+      <tr><td>El stock nunca es negativo</td><td><code>ck_stock_no_negativo</code> y el trigger de confirmación</td></tr>
+      <tr><td>El kardex no se edita ni se borra</td><td>trigger <code>kardex_inmutable</code></td></tr>
+      <tr><td>Nadie escribe stock ni kardex a mano</td><td>permisos revocados en <code>rls.sql</code></td></tr>
+      <tr><td>No se ingresa más de lo facturado</td><td><code>inventario.aplicar_movimiento</code></td></tr>
+      <tr><td>Una maleta por técnico, una principal por organización</td><td>índices únicos parciales sobre <code>bodega</code></td></tr>
+      <tr><td>La orden consume solo de la maleta del propio técnico: antes debe existir la transferencia a la maleta, y si la maleta no tiene el repuesto se rechaza el cierre (la principal no respalda)</td><td><code>trg_ot_ciclo</code></td></tr>
+      <tr><td>Un vehículo no tiene dos órdenes abiertas</td><td><code>uq_ot_vehiculo_abierta</code></td></tr>
+      <tr><td>El km de un vehículo no retrocede</td><td><code>trg_vehiculo_km</code> y <code>trg_odometro_km</code></td></tr>
+      <tr><td>Quien cuenta no aprueba su propio conteo</td><td><code>ck_conteo_aprobador_distinto</code></td></tr>
+      <tr><td>Un mes cerrado no admite registros</td><td><code>trg_bloquear_periodo_cerrado</code> en 4 tablas</td></tr>
+      <tr><td>Un mismo evento de Traccar no se guarda dos veces por organización</td><td><code>uq_alerta_traccar_event</code></td></tr>
+      <tr><td>Un vehículo, una asignación vigente</td><td><code>uq_asig_veh_vigente</code> y EXCLUDE de solapes</td></tr>
+      <tr><td>Un número de informe emitido no se repite</td><td><code>uq_informe_numero</code></td></tr>
+      <tr><td>Un modelo de moto tiene un solo aceite por organización</td><td><code>uq_modelo_lubricante</code> (sin distinguir mayúsculas)</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="tenant">
+  <h2>6 · Aislamiento por organización</h2>
+  <p class="lede">Tres capas, porque cada una cubre lo que la anterior no puede.</p>
+  <div class="grid two">
+    <div class="box"><h4>1 · La columna org_id</h4><p>Toda tabla operativa la lleva y es obligatoria. El backend declara <code>app.org_id</code> y <code>app.usuario_id</code> al abrir cada transacción.</p></div>
+    <div class="box"><h4>2 · Row-Level Security</h4><p>La base filtra sola cada consulta por <code>org_id</code>. Sin organización declarada no se ve nada. Se aplica incluso al dueño de la tabla.</p></div>
+    <div class="box"><h4>3 · FK compuestas (org_id, id)</h4><p>La comprobación de una clave foránea ignora RLS: una fila propia podría apuntar al id de otra organización. Con <code>(org_id, id)</code> el motor exige que ambas pertenezcan a la misma.</p></div>
+    <div class="box"><h4>Excepciones deliberadas</h4><p><code>comun.parametro</code> es global: todos lo leen, solo la plataforma lo cambia. Los catálogos (<code>plan</code>, <code>tipo_servicio</code>, <code>tipo_vehiculo</code>) también son globales.</p></div>
+  </div>
+  <div class="callout bad"><b>Lección de la auditoría.</b> Una tabla nueva queda con RLS activo y sin ninguna política: nadie puede leerla ni escribirla. Toda tabla nueva debe entrar a la lista de <code>rls.sql</code> y a la de FK compuestas del DDL, o el cierre de mes, por ejemplo, no bloquearía nada sin dar error.</div>
+</section>
+
+<section id="usar">
+  <h2>7 · Cargar y probar</h2>
+  <p class="lede">El orden importa: primero la base central, luego el negocio, luego sus políticas.</p>
+<pre>docker compose up -d                 # crea serlogin_central y serlogin_erp
+npm run db:probar                    # pruebas de la central + del ERP
+npm run plano                        # regenera docs/PLANO_BD.html</pre>
+  <p>Sin Docker, con un PostgreSQL 16 local: cargar <code>central/ddl_central.sql</code> y <code>central/rls_central.sql</code> en <code>serlogin_central</code>, y <code>ddl_completo.sql</code> y <code>rls.sql</code> en <code>serlogin_erp</code>. En Windows, <code>\o /dev/null</code> de los archivos de prueba debe cambiarse por <code>\o NUL</code>.</p>
+  <p>Cada prueba corre dentro de una transacción que termina en <code>ROLLBACK</code>: no deja datos.</p>
+</section>
+
+<section id="estado">
+  <h2>8 · Estado y pendientes</h2>
+  <div class="grid two">
+    <div class="box"><h4>Verificado el 2026-10-20</h4>
+      <ul class="plain">
+        <li>Carga limpia de las dos bases y sus políticas, sin errores.</li>
+        <li>Central: 25 de 25 casos correctos.</li>
+        <li>ERP: 112 de 112 casos correctos.</li>
+      </ul>
+    </div>
+    <div class="box"><h4>Pendiente de decisión</h4>
+      <ul class="plain">
+        <li>¿La cooperativa es organización y cliente a la vez, o solo uno?</li>
+        <li>¿La facturación SRI se emite aquí o sigue en OMEGA'S?</li>
+        <li>¿El correo es único por organización o global?</li>
+      </ul>
+    </div>
+    <div class="box"><h4>Documentación por actualizar</h4>
+      <ul class="plain">
+        <li><code>BASE_DE_DATOS.md</code> y <code>CONTEXTO_BD_IA.md</code> siguen en v3.0.</li>
+        <li><code>README.md</code> describe la versión 1.</li>
+        <li>Los planos HTML y Word se regeneran con Docker activo.</li>
+      </ul>
+    </div>
+    <div class="box"><h4>Seguridad</h4>
+      <ul class="plain">
+        <li>Crear el remoto privado en GitHub.</li>
+        <li>Rotar las credenciales de los <code>.env</code> versionados en el repositorio padre.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<footer>SERLOGIN S.A.S. · Departamento de Tecnología · fuente: <code>api-backend/db/ddl_completo.sql</code></footer>
+</main>
+</div>
+
+<script>
+const NEW = new Set(["comun.parametro","comun.informe","comun.cierre_mes","flota.odometro","flota.novedad","flota.modelo_lubricante"]);
+const DATA = [
+ ["registry","Réplica mínima de central, con los mismos ids",[
+  ["organizacion","Cada empresa o cooperativa; la plataforma es la de tipo serlogin"],
+  ["usuario","Personas con acceso, copiadas de central"]]],
+ ["comun","Piezas compartidas por todos los módulos",[
+  ["archivo","Archivos de cualquier tabla (actas, fotos, PDF)"],
+  ["notificacion","Avisos a usuarios, sin duplicados por clave"],
+  ["configuracion_alerta","Qué alertas recibe cada usuario y por qué canal"],
+  ["audit_log","Fila antes y después de cada cambio en tablas sensibles"],
+  ["secuencia","Numeración por organización sin saltos ni repetidos"],
+  ["parametro","Ciclo de aceite, aviso, IVA y mm mínimo de llanta"],
+  ["informe","Informes emitidos; el número SRLG lo confirma el responsable"],
+  ["cierre_mes","Meses cerrados por organización"]]],
+ ["comercial","Lo que SERLOGIN cobra a cada cooperativa",[
+  ["plan","Planes disponibles (catálogo global)"],
+  ["plan_modulo","Módulos que incluye cada plan"],
+  ["suscripcion","Plan contratado por una organización, sin solapes"],
+  ["factura_serlogin","Factura de SERLOGIN a la cooperativa, con total calculado"],
+  ["factura_detalle","Líneas de esa factura"],
+  ["pago","Pagos con tope en el total; el estado se calcula"]]],
+ ["clientes","Clientes finales y comprobantes electrónicos",[
+  ["cliente","Empresa o persona atendida"],
+  ["cliente_agencia","Agencias o sucursales del cliente"],
+  ["contacto","Personas de contacto"],
+  ["contrato","Contratos sin fechas solapadas"],
+  ["comprobante","Factura electrónica; queda congelada al emitirse"],
+  ["comprobante_detalle","Líneas con IVA por línea (0, 5 o 15 %)"],
+  ["retencion","Retenciones aplicadas a un comprobante"],
+  ["pago_cliente","Cobros de comprobantes"]]],
+ ["inventario","Bodegas, stock y órdenes de trabajo",[
+  ["categoria","Familias de producto; se pueden excluir de conteos y proyecciones"],
+  ["marca","Marcas de producto"],
+  ["bodega","Principal, maleta (una por técnico) u otra"],
+  ["producto","Repuesto o servicio, con costo promedio y stock mínimo"],
+  ["stock","Saldo actual por producto y bodega; solo lo escribe el kardex"],
+  ["kardex","Libro de movimientos; no se edita ni se borra"],
+  ["proveedor","Proveedores con RUC"],
+  ["proveedor_producto","Código del proveedor y factor de conversión a la unidad propia"],
+  ["compra","Factura del proveedor, desde XML, clave de acceso o manual"],
+  ["compra_detalle","Líneas facturadas, con cantidad y costo en unidad base"],
+  ["movimiento","Única puerta al stock: ingreso, egreso, transferencia, orden, venta, ajuste"],
+  ["movimiento_detalle","Líneas de cada movimiento"],
+  ["conteo","Conteo físico con dos personas"],
+  ["conteo_detalle","Cantidad del sistema, contada y diferencia"],
+  ["orden_trabajo","Trabajo sobre un vehículo, con mediciones y acta"],
+  ["ot_detalle","Repuestos, servicios y mano de obra de la orden"],
+  ["solicitud_compra","Pedido de compra con aprobación"],
+  ["solicitud_compra_linea","Productos pedidos"]]],
+ ["flota","Vehículos, GPS, mantenimiento y novedades",[
+  ["tipo_vehiculo","Categoría: moto, auto, camioneta, camión, bus"],
+  ["tipo_servicio","Servicios de taller (catálogo global)"],
+  ["integracion_traccar","Servidor Traccar de cada organización, con token cifrado"],
+  ["vehiculo","Unidad con placa, km actual y enlace al GPS"],
+  ["tipo_documento","Matrícula, revisión, licencia, etc."],
+  ["vehiculo_documento","Documentos del vehículo y su vencimiento"],
+  ["conductor","Conductor y licencia"],
+  ["conductor_documento","Documentos del conductor"],
+  ["capacitacion","Capacitaciones dictadas"],
+  ["capacitacion_asistente","Asistentes con puntaje"],
+  ["asignacion_vehiculo","Qué vehículo está en qué agencia y con qué conductor"],
+  ["geocerca","Zonas circulares o poligonales"],
+  ["alerta_rastreo","Eventos del GPS, aun de equipos sin enlazar"],
+  ["viaje","Recorridos; un solo viaje abierto por vehículo"],
+  ["llenado_combustible","Cargas con rendimiento en km por galón"],
+  ["regla_mantenimiento","Cada cuántos km o días toca un servicio"],
+  ["mantenimiento_ejecutado","Servicios cumplidos y próxima fecha y km"],
+  ["odometro","Historial de lecturas con fuente y marca de incoherencia"],
+  ["novedad","Reportes de conductores, abiertas o cerradas con la orden que las resuelve"],
+  ["modelo_lubricante","Aceite de cada modelo de moto"]]],
+ ["incidentes","Eventos de seguridad",[
+  ["incidente","Robo, colisión, avería, SOS"],
+  ["incidente_evento","Bitácora minuto a minuto"],
+  ["parte_policial","Parte entregado a la Policía"],
+  ["reporte_ecu911","Reporte al ECU 911"],
+  ["siniestro","Daño o pérdida asociados"]]],
+ ["central (otra base)","Identidad y permisos, compartida · 16 tablas",[
+  ["organizacion · usuario · credencial","Quién es quién y cómo entra"],
+  ["modulo · accion · permiso","Qué se puede hacer en cada módulo"],
+  ["rol · rol_permiso · usuario_rol","Permisos agrupados y asignados"],
+  ["dispositivo · usuario_evento","Sesiones y eventos de acceso"],
+  ["parametro_config · audit_log","Configuración global y auditoría"],
+  ["oauth: credencial_cliente · refresh_token · token_revocado","Acceso de aplicaciones y renovación de sesión"]]]
+];
+const cat = document.getElementById("catalogo");
+DATA.forEach(([esq, desc, tablas], i) => {
+  const d = document.createElement("details");
+  d.className = "schema"; if (i === 4 || i === 5) d.open = true;
+  const s = document.createElement("summary");
+  s.innerHTML = `<b>${esq}</b><span>${desc}</span><em>${tablas.length} ${esq.startsWith("central") ? "grupos" : "tablas"}</em>`;
+  d.appendChild(s);
+  const w = document.createElement("div"); w.className = "tbls";
+  tablas.forEach(([n, t]) => {
+    const r = document.createElement("div"); r.className = "t";
+    const key = esq + "." + n;
+    r.dataset.k = (esq + " " + n + " " + t).toLowerCase();
+    r.innerHTML = `<code>${n}</code><span>${t}${NEW.has(key) ? '<span class="tag new">v3.1</span>' : ""}</span>`;
+    w.appendChild(r);
+  });
+  d.appendChild(w); cat.appendChild(d);
+});
+window.addEventListener("beforeprint", () => document.querySelectorAll("details.schema").forEach(d => { d.style.display = ""; d.open = true; }));
+document.getElementById("q").addEventListener("input", e => {
+  const v = e.target.value.trim().toLowerCase();
+  document.querySelectorAll("details.schema").forEach(d => {
+    let hit = 0;
+    d.querySelectorAll(".t").forEach(r => { const ok = !v || r.dataset.k.includes(v); r.classList.toggle("hide", !ok); if (ok) hit++; });
+    d.style.display = hit ? "" : "none";
+    if (v && hit) d.open = true;
+  });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+{$GIT_DOMAIN} {
+	encode gzip
+	reverse_proxy gitea:3000
+}

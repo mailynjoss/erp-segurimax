@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagramas de flujo SERLOGIN</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f2f4f6; --panel:#ffffff; --panel2:#eaeef2; --line:#d3dae1; --text:#1b2530; --muted:#5a6776;
+  --gold:#946a0f; --gold-soft:#f4ead0; --teal:#17607b; --teal-soft:#dcedf3; --ok:#1c744a; --ok-soft:#dcf0e5;
+  --bad:#a8322b; --bad-soft:#f8e1de;
+  --f-display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;
+  --f-body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#11161c; --panel:#192029; --panel2:#212a35; --line:#2d3743; --text:#e5eaf0; --muted:#9aa7b5;
+    --gold:#e2b552; --gold-soft:#3a3120; --teal:#74c4e0; --teal-soft:#1b3340; --ok:#6bd69f; --ok-soft:#1b3328;
+    --bad:#ff8f84; --bad-soft:#3d2321;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#11161c; --panel:#192029; --panel2:#212a35; --line:#2d3743; --text:#e5eaf0; --muted:#9aa7b5;
+  --gold:#e2b552; --gold-soft:#3a3120; --teal:#74c4e0; --teal-soft:#1b3340; --ok:#6bd69f; --ok-soft:#1b3328;
+  --bad:#ff8f84; --bad-soft:#3d2321;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 var(--f-body)}
+main{max-width:1340px;margin:0 auto;padding:34px clamp(14px,3vw,40px) 70px}
+header{border-bottom:3px solid var(--gold);padding-bottom:20px}
+h1{font:700 clamp(28px,4.2vw,42px)/1.1 var(--f-display);margin:0 0 10px;text-wrap:balance}
+header p{margin:0;max-width:70ch;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:10px 22px;margin:18px 0 6px;font-size:14px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.legend svg{width:34px;height:22px}
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0;padding:0;list-style:none}
+.toc a{display:block;padding:5px 11px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--text);text-decoration:none;font-size:13.5px}
+.toc a:hover,.toc a:focus-visible{border-color:var(--teal);outline:none}
+.fig{margin-top:38px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px clamp(14px,2vw,24px) 6px}
+.fig h2{font:700 clamp(19px,2.4vw,25px)/1.2 var(--f-display);margin:0 0 14px;text-wrap:balance}
+.num{display:inline-block;min-width:1.7em;text-align:center;background:var(--gold-soft);color:var(--gold);border-radius:6px;padding:0 .3em;margin-right:6px;font-family:var(--f-mono);font-size:.8em}
+figure{margin:0}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.scroll svg{display:block;width:100%;min-width:1000px;height:auto;color:var(--text)}
+figcaption{margin:10px 2px 0;color:var(--muted);font-size:14.5px;max-width:95ch}
+.como{margin:12px 2px 14px;font-size:15.5px;max-width:95ch}
+.como b{font-family:var(--f-display)}
+/* SVG */
+.lane-lbl{fill:var(--panel2)}
+.lane-txt{fill:var(--text);font:600 12px var(--f-body)}
+.lane-sep{stroke:var(--line);stroke-width:1;stroke-dasharray:5 5}
+.e{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
+.ebad{stroke:var(--bad)}
+.edash{stroke:var(--muted);stroke-dasharray:6 5}
+.mk{fill:currentColor} .mkbad{fill:var(--bad)} .mkdash{fill:var(--muted)}
+.n{stroke-width:1.7}
+.n-act{fill:var(--panel);stroke:var(--teal)}
+.n-base{fill:var(--gold-soft);stroke:var(--gold)}
+.n-dec{fill:var(--panel);stroke:var(--text)}
+.n-rej{fill:var(--bad-soft);stroke:var(--bad)}
+.n-end{fill:var(--ok-soft);stroke:var(--ok)}
+.t{fill:var(--text);font:400 12px var(--f-body)}
+.t.b{font-weight:600}
+.t-rej{fill:var(--bad)}
+.lbl{fill:var(--text);font:500 11.5px var(--f-mono);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+.lbad{fill:var(--bad)}
+@page{size:A4 landscape;margin:12mm}
+@media print{
+  body{background:#fff} main{padding:0} .toc{display:none}
+  .fig{break-inside:avoid;page-break-inside:avoid;border:0;margin-top:0;padding:0 0 6mm}
+  .fig+.fig{break-before:page;page-break-before:always}
+  .scroll{overflow:visible} .scroll svg{min-width:0}
+  header{break-after:page;page-break-after:always}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Diagramas de flujo del sistema</h1>
+  <p>Ocho procesos de SERLOGIN ERP dibujados por carriles: quién actúa, qué decide la base y cuándo rechaza. Sirven para explicar al equipo qué pasa en cada paso sin leer SQL.</p>
+  <div class="legend" aria-label="Cómo leer los diagramas">
+    <span><svg viewBox="0 0 34 22"><rect x="2" y="3" width="30" height="16" rx="4" class="n n-act"/></svg>Persona o aplicación</span>
+    <span><svg viewBox="0 0 34 22"><rect x="2" y="3" width="30" height="16" rx="4" class="n n-base"/></svg>La base lo hace sola</span>
+    <span><svg viewBox="0 0 34 22"><polygon points="17,2 32,11 17,20 2,11" class="n n-dec"/></svg>Pregunta que valida la base</span>
+    <span><svg viewBox="0 0 34 22"><rect x="2" y="3" width="30" height="16" rx="4" class="n n-rej"/></svg>Rechazo</span>
+    <span><svg viewBox="0 0 34 22"><rect x="2" y="3" width="30" height="16" rx="4" class="n n-end"/></svg>Resultado final</span>
+    <span><svg viewBox="0 0 34 22"><line x1="2" y1="11" x2="32" y2="11" class="e edash"/></svg>Relación secundaria</span>
+  </div>
+  <ul class="toc">
+    <li><a href="#d0">0 · Puerta única</a></li><li><a href="#d1">1 · Compra</a></li><li><a href="#d2">2 · Maleta</a></li>
+    <li><a href="#d3">3 · Abrir orden</a></li><li><a href="#d4">4 · Cerrar orden</a></li><li><a href="#d5">5 · Conteo</a></li>
+    <li><a href="#d6">6 · Odómetro y aceite</a></li><li><a href="#d7">7 · Cierre de mes</a></li>
+  </ul>
+</header>
+<section class="fig" id="d0">
+<h2><span class="num">0</span> La puerta única al stock</h2>
+<figure>
+<div class="scroll"><svg viewBox="0 0 1302 378" role="img" aria-label="La aplicación solo crea y confirma movimientos; la base valida, escribe el kardex y el stock, y bloquea cualquier escritura directa." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker><marker id="b0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkbad"/></marker><marker id="d0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkdash"/></marker></defs>
+<rect x="0" y="6" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="63.5" text-anchor="middle" class="lane-txt">Aplicación</text>
+<text x="57.0" y="78.5" text-anchor="middle" class="lane-txt">(backend)</text>
+<line x1="0" y1="128" x2="1302" y2="128" class="lane-sep"/>
+<rect x="0" y="128" width="114" height="244" class="lane-lbl"/>
+<text x="57.0" y="254.0" text-anchor="middle" class="lane-txt">Base de datos</text>
+<line x1="0" y1="372" x2="1302" y2="372" class="lane-sep"/>
+<polyline points="292.0,67.0 340.0,67.0" class="e" marker-end="url(#a0)"/>
+<polyline points="488.0,67.0 610.0,67.0 610.0,143.0" class="e" marker-end="url(#a0)"/>
+<polyline points="698.0,189.0 732.0,189.0" class="e" marker-end="url(#a0)"/>
+<polyline points="880.0,189.0 928.0,189.0" class="e" marker-end="url(#a0)"/>
+<polyline points="610.0,235.0 610.0,285.0" class="e ebad" marker-end="url(#b0)"/>
+<polyline points="1198.0,100.5 1198.0,286.0" class="e ebad" marker-end="url(#b0)"/>
+<rect x="144.0" y="33.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="218.0" y="56.0" text-anchor="middle" class="t t-act b">Crea el movimiento</text>
+<text x="218.0" y="71.0" text-anchor="middle" class="t t-act">y sus líneas</text>
+<text x="218.0" y="86.0" text-anchor="middle" class="t t-act">(estado: borrador)</text>
+<rect x="340.0" y="41.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="414.0" y="63.5" text-anchor="middle" class="t t-act b">Lo confirma</text>
+<text x="414.0" y="78.5" text-anchor="middle" class="t t-act">(estado = confirmado)</text>
+<rect x="1124.0" y="33.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="1198.0" y="56.0" text-anchor="middle" class="t t-act b">Intenta escribir</text>
+<text x="1198.0" y="71.0" text-anchor="middle" class="t t-act">kardex o stock</text>
+<text x="1198.0" y="86.0" text-anchor="middle" class="t t-act">directo</text>
+<polygon points="610.0,143.0 698.0,189.0 610.0,235.0 522.0,189.0" class="n n-dec"/>
+<text x="610.0" y="185.5" text-anchor="middle" class="t t-dec">¿Stock suficiente</text>
+<text x="610.0" y="200.5" text-anchor="middle" class="t t-dec">y reglas cumplidas?</text>
+<rect x="732.0" y="163.0" width="148" height="52" rx="8" class="n n-base"/>
+<text x="806.0" y="185.5" text-anchor="middle" class="t t-base b">Escribe el kardex</text>
+<text x="806.0" y="200.5" text-anchor="middle" class="t t-base">(libro que no se edita)</text>
+<rect x="928.0" y="155.5" width="148" height="67" rx="8" class="n n-base"/>
+<text x="1002.0" y="178.0" text-anchor="middle" class="t t-base b">Suma o resta el stock</text>
+<text x="1002.0" y="193.0" text-anchor="middle" class="t t-base">recalcula costo</text>
+<text x="1002.0" y="208.0" text-anchor="middle" class="t t-base">promedio</text>
+<rect x="536.0" y="285.0" width="148" height="52" rx="8" class="n n-rej"/>
+<text x="610.0" y="307.5" text-anchor="middle" class="t t-rej">Rechaza y deshace</text>
+<text x="610.0" y="322.5" text-anchor="middle" class="t t-rej">todo el movimiento</text>
+<rect x="1124.0" y="286.0" width="148" height="50" rx="8" class="n n-rej"/>
+<text x="1198.0" y="315.0" text-anchor="middle" class="t t-rej">Permiso denegado</text>
+<text x="496.0" y="60.0" text-anchor="start" class="lbl">UPDATE estado</text>
+<text x="715.0" y="182.0" text-anchor="middle" class="lbl">sí</text>
+<text x="618.0" y="264.0" text-anchor="start" class="lbl lbad">no</text>
+<text x="1190.0" y="197.2" text-anchor="end" class="lbl lbad">INSERT / UPDATE</text>
+</svg></div>
+<figcaption>La aplicación solo crea y confirma movimientos; la base valida, escribe el kardex y el stock, y bloquea cualquier escritura directa.</figcaption>
+</figure>
+<p class="como"><b>Cómo contarlo.</b> Este es el mecanismo detrás de todos los demás flujos. La aplicación nunca toca el kardex ni el stock: pide un movimiento y la base decide. Si algo no cuadra, se deshace todo el movimiento.</p>
+</section>
+<section class="fig" id="d1">
+<h2><span class="num">1</span> Compra de repuestos hasta el stock</h2>
+<figure>
+<div class="scroll"><svg viewBox="0 0 1302 500" role="img" aria-label="La factura se registra una vez; cada ingreso a bodega se compara con lo facturado pendiente y recién al confirmarlo se mueve el stock." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker><marker id="b1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkbad"/></marker><marker id="d1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkdash"/></marker></defs>
+<rect x="0" y="6" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="71.0" text-anchor="middle" class="lane-txt">Compras</text>
+<line x1="0" y1="128" x2="1302" y2="128" class="lane-sep"/>
+<rect x="0" y="128" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="193.0" text-anchor="middle" class="lane-txt">Bodega</text>
+<line x1="0" y1="250" x2="1302" y2="250" class="lane-sep"/>
+<rect x="0" y="250" width="114" height="244" class="lane-lbl"/>
+<text x="57.0" y="376.0" text-anchor="middle" class="lane-txt">Base de datos</text>
+<line x1="0" y1="494" x2="1302" y2="494" class="lane-sep"/>
+<polyline points="292.0,67.0 414.0,67.0 414.0,155.5" class="e" marker-end="url(#a1)"/>
+<polyline points="488.0,189.0 610.0,189.0 610.0,265.0" class="e" marker-end="url(#a1)"/>
+<polyline points="698.0,311.0 732.0,311.0" class="e" marker-end="url(#a1)"/>
+<polyline points="610.0,357.0 610.0,407.0" class="e ebad" marker-end="url(#b1)"/>
+<polyline points="880.0,311.0 914.0,311.0" class="e" marker-end="url(#a1)"/>
+<polyline points="1090.0,311.0 1124.0,311.0" class="e" marker-end="url(#a1)"/>
+<polyline points="1002.0,357.0 1002.0,407.0" class="e" marker-end="url(#a1)"/>
+<rect x="144.0" y="33.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="218.0" y="56.0" text-anchor="middle" class="t t-act b">Registra la factura</text>
+<text x="218.0" y="71.0" text-anchor="middle" class="t t-act">(XML, clave de acceso</text>
+<text x="218.0" y="86.0" text-anchor="middle" class="t t-act">o manual)</text>
+<rect x="340.0" y="155.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="414.0" y="178.0" text-anchor="middle" class="t t-act b">Crea el ingreso</text>
+<text x="414.0" y="193.0" text-anchor="middle" class="t t-act">a la bodega principal</text>
+<text x="414.0" y="208.0" text-anchor="middle" class="t t-act">línea por línea</text>
+<polygon points="610.0,265.0 698.0,311.0 610.0,357.0 522.0,311.0" class="n n-dec"/>
+<text x="610.0" y="307.5" text-anchor="middle" class="t t-dec">¿Cantidad dentro de</text>
+<text x="610.0" y="322.5" text-anchor="middle" class="t t-dec">lo facturado pendiente?</text>
+<rect x="732.0" y="277.5" width="148" height="67" rx="8" class="n n-base"/>
+<text x="806.0" y="300.0" text-anchor="middle" class="t t-base b">Escribe kardex y stock</text>
+<text x="806.0" y="315.0" text-anchor="middle" class="t t-base">costo promedio</text>
+<text x="806.0" y="330.0" text-anchor="middle" class="t t-base">ponderado</text>
+<polygon points="1002.0,265.0 1090.0,311.0 1002.0,357.0 914.0,311.0" class="n n-dec"/>
+<text x="1002.0" y="307.5" text-anchor="middle" class="t t-dec">¿Ya se ingresó</text>
+<text x="1002.0" y="322.5" text-anchor="middle" class="t t-dec">toda la factura?</text>
+<rect x="1124.0" y="285.0" width="148" height="52" rx="8" class="n n-end"/>
+<text x="1198.0" y="307.5" text-anchor="middle" class="t t-end b">Compra: recibida</text>
+<text x="1198.0" y="322.5" text-anchor="middle" class="t t-end">factura congelada</text>
+<rect x="536.0" y="407.0" width="148" height="52" rx="8" class="n n-rej"/>
+<text x="610.0" y="429.5" text-anchor="middle" class="t t-rej">Rechaza: ingresar</text>
+<text x="610.0" y="444.5" text-anchor="middle" class="t t-rej">más de lo facturado</text>
+<rect x="928.0" y="407.0" width="148" height="52" rx="8" class="n n-base"/>
+<text x="1002.0" y="429.5" text-anchor="middle" class="t t-base b">Sigue pendiente;</text>
+<text x="1002.0" y="444.5" text-anchor="middle" class="t t-base">vendrá otro ingreso</text>
+<text x="300.0" y="60.0" text-anchor="start" class="lbl">factura pendiente</text>
+<text x="496.0" y="182.0" text-anchor="start" class="lbl">confirma</text>
+<text x="715.0" y="304.0" text-anchor="middle" class="lbl">sí</text>
+<text x="618.0" y="386.0" text-anchor="start" class="lbl lbad">no</text>
+<text x="1107.0" y="304.0" text-anchor="middle" class="lbl">sí</text>
+<text x="1010.0" y="386.0" text-anchor="start" class="lbl">no</text>
+</svg></div>
+<figcaption>La factura se registra una vez; cada ingreso a bodega se compara con lo facturado pendiente y recién al confirmarlo se mueve el stock.</figcaption>
+</figure>
+<p class="como"><b>Cómo contarlo.</b> Registrar la factura no mueve inventario. El stock aparece cuando alguien ingresa la mercadería y la base confirma que no se pasó de lo facturado. Cuando todo se ingresó, la factura queda congelada.</p>
+</section>
+<section class="fig" id="d2">
+<h2><span class="num">2</span> De la bodega principal a la maleta del técnico</h2>
+<figure>
+<div class="scroll"><svg viewBox="0 0 1106 500" role="img" aria-label="El stock se mueve de inmediato pero el movimiento queda por confirmar hasta que el técnico dueño de la maleta lo acepta." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker><marker id="b2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkbad"/></marker><marker id="d2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkdash"/></marker></defs>
+<rect x="0" y="6" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="71.0" text-anchor="middle" class="lane-txt">Jefe de bodega</text>
+<line x1="0" y1="128" x2="1106" y2="128" class="lane-sep"/>
+<rect x="0" y="128" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="193.0" text-anchor="middle" class="lane-txt">Técnico</text>
+<line x1="0" y1="250" x2="1106" y2="250" class="lane-sep"/>
+<rect x="0" y="250" width="114" height="244" class="lane-lbl"/>
+<text x="57.0" y="376.0" text-anchor="middle" class="lane-txt">Base de datos</text>
+<line x1="0" y1="494" x2="1106" y2="494" class="lane-sep"/>
+<polyline points="292.0,67.0 414.0,67.0 414.0,265.0" class="e" marker-end="url(#a2)"/>
+<polyline points="502.0,311.0 536.0,311.0" class="e" marker-end="url(#a2)"/>
+<polyline points="414.0,357.0 414.0,407.0" class="e ebad" marker-end="url(#b2)"/>
+<polyline points="610.0,277.5 610.0,215.0" class="e" marker-end="url(#a2)"/>
+<polyline points="684.0,189.0 806.0,189.0 806.0,265.0" class="e" marker-end="url(#a2)"/>
+<polyline points="894.0,311.0 928.0,311.0" class="e" marker-end="url(#a2)"/>
+<polyline points="806.0,357.0 806.0,399.5" class="e ebad" marker-end="url(#b2)"/>
+<polyline points="1002.0,285.0 1002.0,93.0" class="e edash" marker-end="url(#d2)"/>
+<rect x="144.0" y="41.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="218.0" y="63.5" text-anchor="middle" class="t t-act b">Crea la transferencia</text>
+<text x="218.0" y="78.5" text-anchor="middle" class="t t-act">principal → maleta</text>
+<polygon points="414.0,265.0 502.0,311.0 414.0,357.0 326.0,311.0" class="n n-dec"/>
+<text x="414.0" y="307.5" text-anchor="middle" class="t t-dec">¿Alcanza el stock</text>
+<text x="414.0" y="322.5" text-anchor="middle" class="t t-dec">en la principal?</text>
+<rect x="536.0" y="277.5" width="148" height="67" rx="8" class="n n-base"/>
+<text x="610.0" y="300.0" text-anchor="middle" class="t t-base b">Resta de la principal</text>
+<text x="610.0" y="315.0" text-anchor="middle" class="t t-base">suma en la maleta</text>
+<text x="610.0" y="330.0" text-anchor="middle" class="t t-base">estado: por confirmar</text>
+<rect x="536.0" y="163.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="610.0" y="185.5" text-anchor="middle" class="t t-act b">Recibe y confirma</text>
+<text x="610.0" y="200.5" text-anchor="middle" class="t t-act">los repuestos</text>
+<polygon points="806.0,265.0 894.0,311.0 806.0,357.0 718.0,311.0" class="n n-dec"/>
+<text x="806.0" y="307.5" text-anchor="middle" class="t t-dec">¿Confirma el técnico</text>
+<text x="806.0" y="322.5" text-anchor="middle" class="t t-dec">dueño de la maleta?</text>
+<rect x="928.0" y="285.0" width="148" height="52" rx="8" class="n n-end"/>
+<text x="1002.0" y="307.5" text-anchor="middle" class="t t-end b">Transferencia</text>
+<text x="1002.0" y="322.5" text-anchor="middle" class="t t-end">confirmada</text>
+<rect x="340.0" y="407.0" width="148" height="52" rx="8" class="n n-rej"/>
+<text x="414.0" y="429.5" text-anchor="middle" class="t t-rej">Rechaza: stock</text>
+<text x="414.0" y="444.5" text-anchor="middle" class="t t-rej">insuficiente</text>
+<rect x="732.0" y="399.5" width="148" height="67" rx="8" class="n n-rej"/>
+<text x="806.0" y="422.0" text-anchor="middle" class="t t-rej">Rechaza: confirma</text>
+<text x="806.0" y="437.0" text-anchor="middle" class="t t-rej">otra persona</text>
+<text x="806.0" y="452.0" text-anchor="middle" class="t t-rej">(ej. el jefe)</text>
+<rect x="928.0" y="41.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="1002.0" y="63.5" text-anchor="middle" class="t t-act b">Devuelve lo no usado</text>
+<text x="1002.0" y="78.5" text-anchor="middle" class="t t-act">(maleta → principal)</text>
+<text x="519.0" y="304.0" text-anchor="middle" class="lbl">sí</text>
+<text x="422.0" y="386.0" text-anchor="start" class="lbl lbad">no</text>
+<text x="618.0" y="250.2" text-anchor="start" class="lbl">espera</text>
+<text x="692.0" y="182.0" text-anchor="start" class="lbl">confirma</text>
+<text x="911.0" y="304.0" text-anchor="middle" class="lbl">sí</text>
+<text x="814.0" y="382.2" text-anchor="start" class="lbl lbad">no</text>
+<text x="1010.0" y="193.0" text-anchor="start" class="lbl">si sobra</text>
+</svg></div>
+<figcaption>El stock se mueve de inmediato pero el movimiento queda por confirmar hasta que el técnico dueño de la maleta lo acepta.</figcaption>
+</figure>
+<p class="como"><b>Cómo contarlo.</b> Cada técnico tiene una sola maleta. El jefe envía, la base mueve el stock y deja constancia; solo el técnico responsable puede confirmar que lo recibió. Lo que sobre se devuelve con otra transferencia.</p>
+</section>
+<section class="fig" id="d3">
+<h2><span class="num">3</span> Orden de trabajo: abrir y registrar el trabajo</h2>
+<figure>
+<div class="scroll"><svg viewBox="0 0 1106 378" role="img" aria-label="Abrir una orden valida la maleta, el kilometraje y el vehículo; recién entonces el vehículo pasa a taller y se puede registrar el trabajo." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker><marker id="b3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkbad"/></marker><marker id="d3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkdash"/></marker></defs>
+<rect x="0" y="6" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="71.0" text-anchor="middle" class="lane-txt">Técnico</text>
+<line x1="0" y1="128" x2="1106" y2="128" class="lane-sep"/>
+<rect x="0" y="128" width="114" height="244" class="lane-lbl"/>
+<text x="57.0" y="254.0" text-anchor="middle" class="lane-txt">Base de datos</text>
+<line x1="0" y1="372" x2="1106" y2="372" class="lane-sep"/>
+<polyline points="292.0,67.0 414.0,67.0 414.0,143.0" class="e" marker-end="url(#a3)"/>
+<polyline points="502.0,189.0 536.0,189.0" class="e" marker-end="url(#a3)"/>
+<polyline points="414.0,235.0 414.0,270.0" class="e ebad" marker-end="url(#b3)"/>
+<polyline points="684.0,189.0 806.0,189.0 806.0,100.5" class="e" marker-end="url(#a3)"/>
+<polyline points="880.0,67.0 928.0,67.0" class="e" marker-end="url(#a3)"/>
+<rect x="144.0" y="33.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="218.0" y="56.0" text-anchor="middle" class="t t-act b">Abre la orden</text>
+<text x="218.0" y="71.0" text-anchor="middle" class="t t-act">vehículo, servicio,</text>
+<text x="218.0" y="86.0" text-anchor="middle" class="t t-act">su maleta y km</text>
+<polygon points="414.0,143.0 502.0,189.0 414.0,235.0 326.0,189.0" class="n n-dec"/>
+<text x="414.0" y="193.0" text-anchor="middle" class="t t-dec">¿Orden válida?</text>
+<rect x="536.0" y="163.0" width="148" height="52" rx="8" class="n n-base"/>
+<text x="610.0" y="185.5" text-anchor="middle" class="t t-base b">Numera la orden</text>
+<text x="610.0" y="200.5" text-anchor="middle" class="t t-base">vehículo → taller</text>
+<rect x="732.0" y="33.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="806.0" y="56.0" text-anchor="middle" class="t t-act b">Registra el trabajo:</text>
+<text x="806.0" y="71.0" text-anchor="middle" class="t t-act">repuestos, mano de obra,</text>
+<text x="806.0" y="86.0" text-anchor="middle" class="t t-act">mediciones del acta</text>
+<rect x="928.0" y="41.0" width="148" height="52" rx="8" class="n n-end"/>
+<text x="1002.0" y="63.5" text-anchor="middle" class="t t-end b">Sigue: cerrar</text>
+<text x="1002.0" y="78.5" text-anchor="middle" class="t t-end">la orden (diagrama 4)</text>
+<rect x="340.0" y="270.0" width="148" height="82" rx="8" class="n n-rej"/>
+<text x="414.0" y="292.5" text-anchor="middle" class="t t-rej">Rechaza: maleta ajena,</text>
+<text x="414.0" y="307.5" text-anchor="middle" class="t t-rej">km menor, vehículo</text>
+<text x="414.0" y="322.5" text-anchor="middle" class="t t-rej">de baja u otra orden</text>
+<text x="414.0" y="337.5" text-anchor="middle" class="t t-rej">abierta</text>
+<text x="519.0" y="182.0" text-anchor="middle" class="lbl">sí</text>
+<text x="422.0" y="256.5" text-anchor="start" class="lbl lbad">no</text>
+<text x="692.0" y="182.0" text-anchor="start" class="lbl">orden abierta</text>
+</svg></div>
+<figcaption>Abrir una orden valida la maleta, el kilometraje y el vehículo; recién entonces el vehículo pasa a taller y se puede registrar el trabajo.</figcaption>
+</figure>
+<p class="como"><b>Cómo contarlo.</b> La orden nace atada a un técnico, a su propia maleta y a un vehículo. Mientras esté abierta el vehículo está en taller y no admite otra orden. Aquí se anotan repuestos, mano de obra y las mediciones del acta.</p>
+</section>
+<section class="fig" id="d4">
+<h2><span class="num">4</span> Orden de trabajo: cerrar y anular</h2>
+<figure>
+<div class="scroll"><svg viewBox="0 0 1302 378" role="img" aria-label="Al cerrar, la base descuenta solo de la maleta (que debe haber recibido antes los repuestos), devuelve el vehículo a operativo y registra el mantenimiento; anular una orden cerrada devuelve los repuestos." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker><marker id="b4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkbad"/></marker><marker id="d4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkdash"/></marker></defs>
+<rect x="0" y="6" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="71.0" text-anchor="middle" class="lane-txt">Técnico</text>
+<line x1="0" y1="128" x2="1302" y2="128" class="lane-sep"/>
+<rect x="0" y="128" width="114" height="244" class="lane-lbl"/>
+<text x="57.0" y="254.0" text-anchor="middle" class="lane-txt">Base de datos</text>
+<line x1="0" y1="372" x2="1302" y2="372" class="lane-sep"/>
+<polyline points="218.0,100.5 218.0,189.0 326.0,189.0" class="e" marker-end="url(#a4)"/>
+<polyline points="414.0,100.5 414.0,143.0" class="e edash" marker-end="url(#d4)"/>
+<polyline points="502.0,189.0 536.0,189.0" class="e" marker-end="url(#a4)"/>
+<polyline points="414.0,235.0 414.0,277.5" class="e ebad" marker-end="url(#b4)"/>
+<polyline points="684.0,189.0 732.0,189.0" class="e" marker-end="url(#a4)"/>
+<polyline points="880.0,189.0 928.0,189.0" class="e" marker-end="url(#a4)"/>
+<polyline points="1198.0,93.0 1198.0,285.0" class="e" marker-end="url(#a4)"/>
+<rect x="144.0" y="33.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="218.0" y="56.0" text-anchor="middle" class="t t-act b">Cierra la orden</text>
+<text x="218.0" y="71.0" text-anchor="middle" class="t t-act">e indica el km</text>
+<text x="218.0" y="86.0" text-anchor="middle" class="t t-act">de cierre</text>
+<polygon points="414.0,143.0 502.0,189.0 414.0,235.0 326.0,189.0" class="n n-dec"/>
+<text x="414.0" y="185.5" text-anchor="middle" class="t t-dec">¿Hay km de cierre</text>
+<text x="414.0" y="200.5" text-anchor="middle" class="t t-dec">y la maleta cubre?</text>
+<rect x="536.0" y="155.5" width="148" height="67" rx="8" class="n n-base"/>
+<text x="610.0" y="178.0" text-anchor="middle" class="t t-base b">Descuenta de la maleta</text>
+<text x="610.0" y="193.0" text-anchor="middle" class="t t-base">fija el costo real de</text>
+<text x="610.0" y="208.0" text-anchor="middle" class="t t-base">cada repuesto</text>
+<rect x="732.0" y="163.0" width="148" height="52" rx="8" class="n n-base"/>
+<text x="806.0" y="185.5" text-anchor="middle" class="t t-base b">Vehículo → operativo</text>
+<text x="806.0" y="200.5" text-anchor="middle" class="t t-base">km = el mayor</text>
+<rect x="928.0" y="163.0" width="148" height="52" rx="8" class="n n-base"/>
+<text x="1002.0" y="185.5" text-anchor="middle" class="t t-base b">Registra mantenimiento</text>
+<text x="1002.0" y="200.5" text-anchor="middle" class="t t-base">próximo km y fecha</text>
+<rect x="340.0" y="277.5" width="148" height="67" rx="8" class="n n-rej"/>
+<text x="414.0" y="300.0" text-anchor="middle" class="t t-rej">Rechaza el cierre: falta</text>
+<text x="414.0" y="315.0" text-anchor="middle" class="t t-rej">el km o la maleta no</text>
+<text x="414.0" y="330.0" text-anchor="middle" class="t t-rej">tiene el repuesto</text>
+<rect x="340.0" y="33.5" width="148" height="67" rx="8" class="n n-end"/>
+<text x="414.0" y="56.0" text-anchor="middle" class="t t-end b">Requisito previo: la</text>
+<text x="414.0" y="71.0" text-anchor="middle" class="t t-end">maleta ya recibió los</text>
+<text x="414.0" y="86.0" text-anchor="middle" class="t t-end">repuestos (diagrama 2)</text>
+<rect x="1124.0" y="41.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="1198.0" y="63.5" text-anchor="middle" class="t t-act b">Anula una</text>
+<text x="1198.0" y="78.5" text-anchor="middle" class="t t-act">orden cerrada</text>
+<rect x="1124.0" y="285.0" width="148" height="52" rx="8" class="n n-base"/>
+<text x="1198.0" y="307.5" text-anchor="middle" class="t t-base b">Devuelve los</text>
+<text x="1198.0" y="322.5" text-anchor="middle" class="t t-base">repuestos a la maleta</text>
+<text x="422.0" y="125.8" text-anchor="start" class="lbl">debe existir antes</text>
+<text x="519.0" y="182.0" text-anchor="middle" class="lbl">sí</text>
+<text x="422.0" y="260.2" text-anchor="start" class="lbl lbad">no</text>
+<text x="1206.0" y="193.0" text-anchor="start" class="lbl">anular</text>
+</svg></div>
+<figcaption>Al cerrar, la base descuenta solo de la maleta (que debe haber recibido antes los repuestos), devuelve el vehículo a operativo y registra el mantenimiento; anular una orden cerrada devuelve los repuestos.</figcaption>
+</figure>
+<p class="como"><b>Cómo contarlo.</b> El cierre es el momento clave: ahí salen los repuestos de la maleta al costo promedio y queda registrado cuándo toca el próximo mantenimiento. La orden consume solo de la maleta: si el repuesto no fue transferido antes, el cierre se rechaza aunque la bodega principal lo tenga. Una orden cerrada ya no se edita; solo se puede anular.</p>
+</section>
+<section class="fig" id="d5">
+<h2><span class="num">5</span> Conteo físico y ajuste de inventario</h2>
+<figure>
+<div class="scroll"><svg viewBox="0 0 1302 500" role="img" aria-label="El conteo lo hace una persona y lo aprueba otra distinta; la base genera el ajuste y deja el stock igual a lo contado." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker><marker id="b5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkbad"/></marker><marker id="d5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkdash"/></marker></defs>
+<rect x="0" y="6" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="71.0" text-anchor="middle" class="lane-txt">Quien cuenta</text>
+<line x1="0" y1="128" x2="1302" y2="128" class="lane-sep"/>
+<rect x="0" y="128" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="193.0" text-anchor="middle" class="lane-txt">Quien aprueba</text>
+<line x1="0" y1="250" x2="1302" y2="250" class="lane-sep"/>
+<rect x="0" y="250" width="114" height="244" class="lane-lbl"/>
+<text x="57.0" y="376.0" text-anchor="middle" class="lane-txt">Base de datos</text>
+<line x1="0" y1="494" x2="1302" y2="494" class="lane-sep"/>
+<polyline points="292.0,311.0 414.0,311.0 414.0,100.5" class="e" marker-end="url(#a5)"/>
+<polyline points="488.0,67.0 610.0,67.0 610.0,265.0" class="e" marker-end="url(#a5)"/>
+<polyline points="698.0,311.0 806.0,311.0 806.0,215.0" class="e" marker-end="url(#a5)"/>
+<polyline points="610.0,357.0 610.0,407.0" class="e ebad" marker-end="url(#b5)"/>
+<polyline points="880.0,189.0 1002.0,189.0 1002.0,265.0" class="e" marker-end="url(#a5)"/>
+<polyline points="1090.0,311.0 1124.0,311.0" class="e" marker-end="url(#a5)"/>
+<polyline points="1002.0,357.0 1002.0,407.0" class="e ebad" marker-end="url(#b5)"/>
+<rect x="144.0" y="270.0" width="148" height="82" rx="8" class="n n-base"/>
+<text x="218.0" y="292.5" text-anchor="middle" class="t t-base b">Abre el conteo:</text>
+<text x="218.0" y="307.5" text-anchor="middle" class="t t-base">carga el stock del</text>
+<text x="218.0" y="322.5" text-anchor="middle" class="t t-base">sistema y bloquea</text>
+<text x="218.0" y="337.5" text-anchor="middle" class="t t-base">la bodega</text>
+<rect x="340.0" y="33.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="414.0" y="56.0" text-anchor="middle" class="t t-act b">Anota lo contado</text>
+<text x="414.0" y="71.0" text-anchor="middle" class="t t-act">y explica cada</text>
+<text x="414.0" y="86.0" text-anchor="middle" class="t t-act">diferencia</text>
+<polygon points="610.0,265.0 698.0,311.0 610.0,357.0 522.0,311.0" class="n n-dec"/>
+<text x="610.0" y="307.5" text-anchor="middle" class="t t-dec">¿Toda diferencia</text>
+<text x="610.0" y="322.5" text-anchor="middle" class="t t-dec">tiene observación?</text>
+<rect x="732.0" y="163.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="806.0" y="185.5" text-anchor="middle" class="t t-act b">Aprueba</text>
+<text x="806.0" y="200.5" text-anchor="middle" class="t t-act">el conteo</text>
+<polygon points="1002.0,265.0 1090.0,311.0 1002.0,357.0 914.0,311.0" class="n n-dec"/>
+<text x="1002.0" y="307.5" text-anchor="middle" class="t t-dec">¿Aprueba otra</text>
+<text x="1002.0" y="322.5" text-anchor="middle" class="t t-dec">persona distinta?</text>
+<rect x="1124.0" y="277.5" width="148" height="67" rx="8" class="n n-end"/>
+<text x="1198.0" y="300.0" text-anchor="middle" class="t t-end b">Genera el ajuste</text>
+<text x="1198.0" y="315.0" text-anchor="middle" class="t t-end">stock = contado</text>
+<text x="1198.0" y="330.0" text-anchor="middle" class="t t-end">desbloquea</text>
+<rect x="536.0" y="407.0" width="148" height="52" rx="8" class="n n-rej"/>
+<text x="610.0" y="429.5" text-anchor="middle" class="t t-rej">Rechaza: diferencia</text>
+<text x="610.0" y="444.5" text-anchor="middle" class="t t-rej">sin observación</text>
+<rect x="928.0" y="407.0" width="148" height="52" rx="8" class="n n-rej"/>
+<text x="1002.0" y="429.5" text-anchor="middle" class="t t-rej">Rechaza: aprueba</text>
+<text x="1002.0" y="444.5" text-anchor="middle" class="t t-rej">quien contó</text>
+<text x="496.0" y="60.0" text-anchor="start" class="lbl">cierra el conteo</text>
+<text x="706.0" y="304.0" text-anchor="start" class="lbl">sí</text>
+<text x="618.0" y="386.0" text-anchor="start" class="lbl lbad">no</text>
+<text x="1107.0" y="304.0" text-anchor="middle" class="lbl">sí</text>
+<text x="1010.0" y="386.0" text-anchor="start" class="lbl lbad">no</text>
+</svg></div>
+<figcaption>El conteo lo hace una persona y lo aprueba otra distinta; la base genera el ajuste y deja el stock igual a lo contado.</figcaption>
+</figure>
+<p class="como"><b>Cómo contarlo.</b> Mientras dura el conteo nadie puede mover stock en esa bodega. Cada diferencia necesita explicación y la aprobación la da alguien que no contó: así ningún ajuste lo decide una sola persona.</p>
+</section>
+<section class="fig" id="d6">
+<h2><span class="num">6</span> Odómetro y control de aceite (v3.1)</h2>
+<figure>
+<div class="scroll"><svg viewBox="0 0 1302 378" role="img" aria-label="Cada lectura se guarda con su fuente; una lectura de GPS que retrocede queda marcada y no baja el kilometraje, y la vista del aceite se calcula con los parámetros." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker><marker id="b6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkbad"/></marker><marker id="d6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkdash"/></marker></defs>
+<rect x="0" y="6" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="71.0" text-anchor="middle" class="lane-txt">Monitoreo / GPS</text>
+<line x1="0" y1="128" x2="1302" y2="128" class="lane-sep"/>
+<rect x="0" y="128" width="114" height="244" class="lane-lbl"/>
+<text x="57.0" y="254.0" text-anchor="middle" class="lane-txt">Base de datos</text>
+<line x1="0" y1="372" x2="1302" y2="372" class="lane-sep"/>
+<polyline points="292.0,67.0 414.0,67.0 414.0,143.0" class="e" marker-end="url(#a6)"/>
+<polyline points="414.0,235.0 414.0,285.0" class="e ebad" marker-end="url(#b6)"/>
+<polyline points="502.0,189.0 522.0,189.0" class="e" marker-end="url(#a6)"/>
+<polyline points="610.0,235.0 610.0,277.5" class="e" marker-end="url(#a6)"/>
+<polyline points="698.0,189.0 718.0,189.0" class="e" marker-end="url(#a6)"/>
+<polyline points="894.0,189.0 928.0,189.0" class="e" marker-end="url(#a6)"/>
+<polyline points="806.0,235.0 806.0,285.0" class="e" marker-end="url(#a6)"/>
+<polyline points="1076.0,189.0 1124.0,189.0" class="e" marker-end="url(#a6)"/>
+<polyline points="1198.0,100.5 1198.0,155.5" class="e" marker-end="url(#a6)"/>
+<rect x="144.0" y="41.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="218.0" y="63.5" text-anchor="middle" class="t t-act b">Registra la lectura</text>
+<text x="218.0" y="78.5" text-anchor="middle" class="t t-act">(gps, orden o manual)</text>
+<polygon points="414.0,143.0 502.0,189.0 414.0,235.0 326.0,189.0" class="n n-dec"/>
+<text x="414.0" y="185.5" text-anchor="middle" class="t t-dec">¿Fecha y fuente</text>
+<text x="414.0" y="200.5" text-anchor="middle" class="t t-dec">ya registradas?</text>
+<polygon points="610.0,143.0 698.0,189.0 610.0,235.0 522.0,189.0" class="n n-dec"/>
+<text x="610.0" y="185.5" text-anchor="middle" class="t t-dec">¿Es GPS y menor</text>
+<text x="610.0" y="200.5" text-anchor="middle" class="t t-dec">al GPS anterior?</text>
+<polygon points="806.0,143.0 894.0,189.0 806.0,235.0 718.0,189.0" class="n n-dec"/>
+<text x="806.0" y="185.5" text-anchor="middle" class="t t-dec">¿Mayor al km</text>
+<text x="806.0" y="200.5" text-anchor="middle" class="t t-dec">del vehículo?</text>
+<rect x="928.0" y="163.0" width="148" height="52" rx="8" class="n n-base"/>
+<text x="1002.0" y="185.5" text-anchor="middle" class="t t-base b">Sube el km</text>
+<text x="1002.0" y="200.5" text-anchor="middle" class="t t-base">del vehículo</text>
+<rect x="1124.0" y="155.5" width="148" height="67" rx="8" class="n n-end"/>
+<text x="1198.0" y="178.0" text-anchor="middle" class="t t-end b">Estado del aceite</text>
+<text x="1198.0" y="193.0" text-anchor="middle" class="t t-end">km y días restantes</text>
+<text x="1198.0" y="208.0" text-anchor="middle" class="t t-end">lee ciclo y aviso</text>
+<rect x="340.0" y="285.0" width="148" height="52" rx="8" class="n n-rej"/>
+<text x="414.0" y="307.5" text-anchor="middle" class="t t-rej">Rechaza: lectura</text>
+<text x="414.0" y="322.5" text-anchor="middle" class="t t-rej">duplicada</text>
+<rect x="536.0" y="277.5" width="148" height="67" rx="8" class="n n-base"/>
+<text x="610.0" y="300.0" text-anchor="middle" class="t t-base b">Se guarda marcada</text>
+<text x="610.0" y="315.0" text-anchor="middle" class="t t-base">incoherente; no</text>
+<text x="610.0" y="330.0" text-anchor="middle" class="t t-base">baja el km</text>
+<rect x="732.0" y="285.0" width="148" height="52" rx="8" class="n n-base"/>
+<text x="806.0" y="307.5" text-anchor="middle" class="t t-base b">Solo queda en</text>
+<text x="806.0" y="322.5" text-anchor="middle" class="t t-base">el historial</text>
+<rect x="1124.0" y="33.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="1198.0" y="56.0" text-anchor="middle" class="t t-act b">El taller cierra una</text>
+<text x="1198.0" y="71.0" text-anchor="middle" class="t t-act">orden con cambio</text>
+<text x="1198.0" y="86.0" text-anchor="middle" class="t t-act">de aceite</text>
+<text x="422.0" y="264.0" text-anchor="start" class="lbl lbad">sí</text>
+<text x="512.0" y="182.0" text-anchor="middle" class="lbl">no</text>
+<text x="618.0" y="260.2" text-anchor="start" class="lbl">sí</text>
+<text x="708.0" y="182.0" text-anchor="middle" class="lbl">no</text>
+<text x="911.0" y="182.0" text-anchor="middle" class="lbl">sí</text>
+<text x="814.0" y="264.0" text-anchor="start" class="lbl">no</text>
+<text x="1190.0" y="132.0" text-anchor="end" class="lbl">reinicia el ciclo</text>
+</svg></div>
+<figcaption>Cada lectura se guarda con su fuente; una lectura de GPS que retrocede queda marcada y no baja el kilometraje, y la vista del aceite se calcula con los parámetros.</figcaption>
+</figure>
+<p class="como"><b>Cómo contarlo.</b> El historial nunca se pierde, pero solo las lecturas coherentes mueven el kilometraje del vehículo. El estado del aceite no se guarda: se calcula al consultar, con el ciclo y el aviso que fije la Gerencia.</p>
+</section>
+<section class="fig" id="d7">
+<h2><span class="num">7</span> Cierre de mes (v3.1)</h2>
+<figure>
+<div class="scroll"><svg viewBox="0 0 1106 378" role="img" aria-label="Cerrar un mes crea una marca por organización; desde entonces la base rechaza cualquier registro con fecha en ese mes." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker><marker id="b7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkbad"/></marker><marker id="d7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkdash"/></marker></defs>
+<rect x="0" y="6" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="71.0" text-anchor="middle" class="lane-txt">Responsable</text>
+<line x1="0" y1="128" x2="1106" y2="128" class="lane-sep"/>
+<rect x="0" y="128" width="114" height="244" class="lane-lbl"/>
+<text x="57.0" y="254.0" text-anchor="middle" class="lane-txt">Base de datos</text>
+<line x1="0" y1="372" x2="1106" y2="372" class="lane-sep"/>
+<polyline points="292.0,67.0 414.0,67.0 414.0,143.0" class="e" marker-end="url(#a7)"/>
+<polyline points="502.0,189.0 536.0,189.0" class="e" marker-end="url(#a7)"/>
+<polyline points="414.0,235.0 414.0,286.0" class="e ebad" marker-end="url(#b7)"/>
+<polyline points="684.0,189.0 718.0,189.0" class="e edash" marker-end="url(#d7)"/>
+<polyline points="806.0,100.5 806.0,143.0" class="e" marker-end="url(#a7)"/>
+<polyline points="894.0,189.0 928.0,189.0" class="e ebad" marker-end="url(#b7)"/>
+<polyline points="806.0,235.0 806.0,286.0" class="e" marker-end="url(#a7)"/>
+<polyline points="1002.0,155.5 1002.0,93.0" class="e edash" marker-end="url(#d7)"/>
+<rect x="144.0" y="33.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="218.0" y="56.0" text-anchor="middle" class="t t-act b">Cierra el mes:</text>
+<text x="218.0" y="71.0" text-anchor="middle" class="t t-act">organización, mes</text>
+<text x="218.0" y="86.0" text-anchor="middle" class="t t-act">(día 1), cifras y huella</text>
+<polygon points="414.0,143.0 502.0,189.0 414.0,235.0 326.0,189.0" class="n n-dec"/>
+<text x="414.0" y="185.5" text-anchor="middle" class="t t-dec">¿Es día 1 y</text>
+<text x="414.0" y="200.5" text-anchor="middle" class="t t-dec">no estaba cerrado?</text>
+<rect x="536.0" y="163.0" width="148" height="52" rx="8" class="n n-base"/>
+<text x="610.0" y="185.5" text-anchor="middle" class="t t-base b">Mes cerrado:</text>
+<text x="610.0" y="200.5" text-anchor="middle" class="t t-base">solo lectura</text>
+<rect x="340.0" y="286.0" width="148" height="50" rx="8" class="n n-rej"/>
+<text x="414.0" y="315.0" text-anchor="middle" class="t t-rej">Rechaza el cierre</text>
+<rect x="732.0" y="33.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="806.0" y="56.0" text-anchor="middle" class="t t-act b">Intenta registrar o</text>
+<text x="806.0" y="71.0" text-anchor="middle" class="t t-act">cambiar algo con</text>
+<text x="806.0" y="86.0" text-anchor="middle" class="t t-act">fecha de ese mes</text>
+<polygon points="806.0,143.0 894.0,189.0 806.0,235.0 718.0,189.0" class="n n-dec"/>
+<text x="806.0" y="185.5" text-anchor="middle" class="t t-dec">¿La fecha cae en</text>
+<text x="806.0" y="200.5" text-anchor="middle" class="t t-dec">un mes cerrado?</text>
+<rect x="928.0" y="155.5" width="148" height="67" rx="8" class="n n-rej"/>
+<text x="1002.0" y="178.0" text-anchor="middle" class="t t-rej">Rechaza: movimiento,</text>
+<text x="1002.0" y="193.0" text-anchor="middle" class="t t-rej">orden, compra</text>
+<text x="1002.0" y="208.0" text-anchor="middle" class="t t-rej">o odómetro</text>
+<rect x="732.0" y="286.0" width="148" height="50" rx="8" class="n n-end"/>
+<text x="806.0" y="315.0" text-anchor="middle" class="t t-end b">Se acepta</text>
+<rect x="928.0" y="41.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="1002.0" y="63.5" text-anchor="middle" class="t t-act b">Corrige con fecha</text>
+<text x="1002.0" y="78.5" text-anchor="middle" class="t t-act">de un mes abierto</text>
+<text x="519.0" y="182.0" text-anchor="middle" class="lbl">sí</text>
+<text x="422.0" y="264.5" text-anchor="start" class="lbl lbad">no</text>
+<text x="701.0" y="182.0" text-anchor="middle" class="lbl">vigila</text>
+<text x="814.0" y="125.8" text-anchor="start" class="lbl">INSERT / UPDATE</text>
+<text x="911.0" y="182.0" text-anchor="middle" class="lbl lbad">sí</text>
+<text x="814.0" y="264.5" text-anchor="start" class="lbl">no</text>
+<text x="1010.0" y="128.2" text-anchor="start" class="lbl">corregir</text>
+</svg></div>
+<figcaption>Cerrar un mes crea una marca por organización; desde entonces la base rechaza cualquier registro con fecha en ese mes.</figcaption>
+</figure>
+<p class="como"><b>Cómo contarlo.</b> El cierre no copia ni mueve datos: solo pone una marca que la base consulta en cada movimiento, orden, compra y odómetro. Cada organización cierra el suyo, y las correcciones se hacen con fecha de un mes abierto.</p>
+</section>
+</main>
+</body>
+</html>

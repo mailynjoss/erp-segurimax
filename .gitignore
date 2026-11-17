@@ -20,3 +20,13 @@ build/
 # sistema operativo
 .DS_Store
 Thumbs.db
+
+# datos reales: nunca al repo (Traccar, conductores, credenciales)
+*.csv
+*.xlsx
+*.xls
+*.dump
+*.sql.gz
+*.zip
+*.tar.gz
+backend-java-run.log

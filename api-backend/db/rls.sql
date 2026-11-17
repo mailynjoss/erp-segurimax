@@ -100,7 +100,7 @@ DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY[
-    'comun.configuracion_alerta', 'comun.archivo',
+    'comun.configuracion_alerta', 'comun.archivo', 'comun.informe', 'comun.cierre_mes',
     'clientes.cliente', 'clientes.cliente_agencia', 'clientes.contrato', 'clientes.comprobante',
     'inventario.bodega', 'inventario.producto', 'inventario.stock', 'inventario.kardex',
     'inventario.categoria', 'inventario.marca', 'inventario.proveedor', 'inventario.proveedor_producto',
@@ -109,6 +109,7 @@ BEGIN
     'flota.integracion_traccar', 'flota.vehiculo', 'flota.conductor', 'flota.capacitacion',
     'flota.asignacion_vehiculo', 'flota.geocerca', 'flota.alerta_rastreo', 'flota.viaje',
     'flota.llenado_combustible', 'flota.regla_mantenimiento', 'flota.mantenimiento_ejecutado',
+    'flota.odometro', 'flota.novedad', 'flota.modelo_lubricante',
     'incidentes.incidente', 'incidentes.siniestro'
   ] LOOP
     EXECUTE format($p$
@@ -138,6 +139,12 @@ BEGIN
     $p$, t);
   END LOOP;
 END $$;
+
+-- Parámetros del negocio (ciclo de aceite, IVA, avisos): globales, sin org_id.
+-- Todos los leen (las vistas y triggers los necesitan); solo la plataforma los cambia.
+CREATE POLICY lectura_todos ON comun.parametro FOR SELECT USING (true);
+CREATE POLICY escritura_plataforma ON comun.parametro FOR ALL
+  USING ((SELECT app.es_plataforma())) WITH CHECK ((SELECT app.es_plataforma()));
 
 -- Numeración: cada organización ve la suya; solo escribe la base (siguiente_numero es SECURITY DEFINER).
 CREATE POLICY lectura_propia ON comun.secuencia FOR SELECT

@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flujos de la base central</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{--bg:#f2f4f6;--panel:#fff;--panel2:#eaeef2;--line:#d3dae1;--text:#1b2530;--muted:#5a6776;--gold:#946a0f;--gold-soft:#f4ead0;--teal:#17607b;--ok:#1c744a;--ok-soft:#dcf0e5;--bad:#a8322b;--bad-soft:#f8e1de;
+--f-display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;--f-body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;--f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#11161c;--panel:#192029;--panel2:#212a35;--line:#2d3743;--text:#e5eaf0;--muted:#9aa7b5;--gold:#e2b552;--gold-soft:#3a3120;--teal:#74c4e0;--ok:#6bd69f;--ok-soft:#1b3328;--bad:#ff8f84;--bad-soft:#3d2321}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 var(--f-body)}
+main{max-width:1340px;margin:0 auto;padding:34px clamp(14px,3vw,40px) 70px}
+header{border-bottom:3px solid var(--gold);padding-bottom:20px}
+h1{font:700 clamp(28px,4.2vw,42px)/1.1 var(--f-display);margin:0 0 10px}
+header p{margin:0;max-width:70ch;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:10px 22px;margin:18px 0 6px;font-size:14px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:8px}.legend svg{width:34px;height:22px}
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0;padding:0;list-style:none}
+.toc a{display:block;padding:5px 11px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--text);text-decoration:none;font-size:13.5px}
+.fig{margin-top:38px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px clamp(14px,2vw,24px) 6px}
+.fig h2{font:700 clamp(19px,2.4vw,25px)/1.2 var(--f-display);margin:0 0 14px}
+.num{display:inline-block;min-width:1.7em;text-align:center;background:var(--gold-soft);color:var(--gold);border-radius:6px;padding:0 .3em;margin-right:6px;font-family:var(--f-mono);font-size:.8em}
+figure{margin:0}.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.scroll svg{display:block;width:100%;min-width:1000px;height:auto;color:var(--text)}
+figcaption{margin:10px 2px 0;color:var(--muted);font-size:14.5px;max-width:95ch}
+.como{margin:12px 2px 14px;font-size:15.5px;max-width:95ch}.como b{font-family:var(--f-display)}
+.lane-lbl{fill:var(--panel2)}.lane-txt{fill:var(--text);font:600 12px var(--f-body)}.lane-sep{stroke:var(--line);stroke-width:1;stroke-dasharray:5 5}
+.e{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}.ebad{stroke:var(--bad)}.edash{stroke:var(--muted);stroke-dasharray:6 5}
+.mk{fill:currentColor}.mkbad{fill:var(--bad)}.mkdash{fill:var(--muted)}
+.n{stroke-width:1.7}.n-act{fill:var(--panel);stroke:var(--teal)}.n-base{fill:var(--gold-soft);stroke:var(--gold)}.n-dec{fill:var(--panel);stroke:var(--text)}.n-rej{fill:var(--bad-soft);stroke:var(--bad)}.n-end{fill:var(--ok-soft);stroke:var(--ok)}
+.t{fill:var(--text);font:400 12px var(--f-body)}.t.b{font-weight:600}.t-rej{fill:var(--bad)}
+.lbl{fill:var(--text);font:500 11.5px var(--f-mono);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}.lbad{fill:var(--bad)}
+@page{size:A4 landscape;margin:12mm}
+@media print{body{background:#fff}main{padding:0}.toc{display:none}.fig{break-inside:avoid;page-break-inside:avoid;border:0;margin-top:0;padding:0 0 6mm}
+.fig+.fig{break-before:page;page-break-before:always}.scroll{overflow:visible}.scroll svg{min-width:0;max-height:112mm}
+.como{font-size:13.5px;margin:8px 2px 4px}figcaption{font-size:12.5px}header{break-after:page;page-break-after:always}}
+</style></head><body><main>
+<header><h1>Flujos de la base central</h1>
+<p>Nueve procesos de serlogin_central dibujados por carriles: inicio y renovación de sesión (refresh rotativo), revocación y baja de usuarios, altas con aviso a la aplicación, roles y permisos por aplicación, auditoría y el flujo OAuth con código de autorización. Sirven para explicar al equipo qué hace la base, qué hace la API de CENTRAL y qué le toca a cada aplicación.</p>
+<div class="legend">
+<span><svg viewBox="0 0 34 22"><rect x="2" y="3" width="30" height="16" rx="4" class="n n-act"/></svg>Persona, aplicación o backend</span>
+<span><svg viewBox="0 0 34 22"><rect x="2" y="3" width="30" height="16" rx="4" class="n n-base"/></svg>La base lo hace sola</span>
+<span><svg viewBox="0 0 34 22"><polygon points="17,2 32,11 17,20 2,11" class="n n-dec"/></svg>Pregunta o decisión</span>
+<span><svg viewBox="0 0 34 22"><rect x="2" y="3" width="30" height="16" rx="4" class="n n-rej"/></svg>Rechazo</span>
+<span><svg viewBox="0 0 34 22"><rect x="2" y="3" width="30" height="16" rx="4" class="n n-end"/></svg>Resultado final</span>
+<span><svg viewBox="0 0 34 22"><line x1="2" y1="11" x2="32" y2="11" class="e edash"/></svg>Relación secundaria</span></div>
+<ul class="toc"><li><a href="#d0">0 · Contexto y RLS</a></li><li><a href="#d1">1 · Inicio de sesión</a></li><li><a href="#d2">2 · Renovar sesión</a></li><li><a href="#d3">3 · Revocación</a></li><li><a href="#d4">4 · Altas y réplica</a></li><li><a href="#d5">5 · Roles y permisos</a></li><li><a href="#d6">6 · Auditoría</a></li><li><a href="#d7">7 · Código OAuth</a></li><li><a href="#d8">8 · Canje del código</a></li></ul></header>
+<section class="fig" id="d0"><h2><span class="num">0</span> Contexto de cada petición y aislamiento por organización</h2><figure><div class="scroll"><svg viewBox="0 0 910 378" role="img" aria-label="Cada petición declara organización y usuario; con eso las políticas RLS deciden qué filas ve y escribe, y la organización de plataforma lo ve todo." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker><marker id="b0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkbad"/></marker><marker id="d0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkdash"/></marker></defs>
+<rect x="0" y="6" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="71.0" text-anchor="middle" class="lane-txt">API de CENTRAL</text>
+<line x1="0" y1="128" x2="910" y2="128" class="lane-sep"/>
+<rect x="0" y="128" width="114" height="244" class="lane-lbl"/>
+<text x="57.0" y="254.0" text-anchor="middle" class="lane-txt">Base central</text>
+<line x1="0" y1="372" x2="910" y2="372" class="lane-sep"/>
+<polyline points="292.0,67.0 414.0,67.0 414.0,143.0" class="e" marker-end="url(#a0)"/>
+<polyline points="502.0,189.0 522.0,189.0" class="e" marker-end="url(#a0)"/>
+<polyline points="414.0,235.0 414.0,285.0" class="e" marker-end="url(#a0)"/>
+<polyline points="698.0,189.0 732.0,189.0" class="e" marker-end="url(#a0)"/>
+<polyline points="610.0,235.0 610.0,285.0" class="e" marker-end="url(#a0)"/>
+<rect x="144.0" y="33.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="218.0" y="56.0" text-anchor="middle" class="t t-act b">Abre la transacción</text>
+<text x="218.0" y="71.0" text-anchor="middle" class="t t-act">y declara app.org_id</text>
+<text x="218.0" y="86.0" text-anchor="middle" class="t t-act">y app.usuario_id</text>
+<polygon points="414.0,143.0 502.0,189.0 414.0,235.0 326.0,189.0" class="n n-dec"/>
+<text x="414.0" y="185.5" text-anchor="middle" class="t t-dec">¿Declaró una</text>
+<text x="414.0" y="200.5" text-anchor="middle" class="t t-dec">organización?</text>
+<rect x="340.0" y="285.0" width="148" height="52" rx="8" class="n n-base"/>
+<text x="414.0" y="307.5" text-anchor="middle" class="t t-base b">Solo ve catálogos y</text>
+<text x="414.0" y="322.5" text-anchor="middle" class="t t-base">roles globales</text>
+<polygon points="610.0,143.0 698.0,189.0 610.0,235.0 522.0,189.0" class="n n-dec"/>
+<text x="610.0" y="185.5" text-anchor="middle" class="t t-dec">¿Es la plataforma</text>
+<text x="610.0" y="200.5" text-anchor="middle" class="t t-dec">SERLOGIN?</text>
+<rect x="732.0" y="163.0" width="148" height="52" rx="8" class="n n-end"/>
+<text x="806.0" y="185.5" text-anchor="middle" class="t t-end b">Ve y escribe todas</text>
+<text x="806.0" y="200.5" text-anchor="middle" class="t t-end">las organizaciones</text>
+<rect x="536.0" y="285.0" width="148" height="52" rx="8" class="n n-end"/>
+<text x="610.0" y="307.5" text-anchor="middle" class="t t-end b">Solo ve y escribe</text>
+<text x="610.0" y="322.5" text-anchor="middle" class="t t-end">lo de su organización</text>
+<text x="300.0" y="60.0" text-anchor="start" class="lbl">set_config</text>
+<text x="512.0" y="182.0" text-anchor="middle" class="lbl">sí</text>
+<text x="422.0" y="264.0" text-anchor="start" class="lbl">no</text>
+<text x="715.0" y="182.0" text-anchor="middle" class="lbl">sí</text>
+<text x="618.0" y="264.0" text-anchor="start" class="lbl">no</text>
+</svg></div><figcaption>Cada petición declara organización y usuario; con eso las políticas RLS deciden qué filas ve y escribe, y la organización de plataforma lo ve todo.</figcaption></figure><p class="como"><b>Cómo contarlo.</b> Solo la API de CENTRAL (el rol central_api) se conecta a esta base; las demás aplicaciones nunca leen sus tablas: hablan con la API o con tokens. Cada petición abre su propia transacción y declara quién es y de qué organización. Sin esa declaración la base solo muestra los catálogos (módulos, acciones y permisos) y los roles globales. La organización de tipo serlogin es la plataforma y ve todo; las demás, solo lo suyo.</p></section>
+<section class="fig" id="d1"><h2><span class="num">1</span> Inicio de sesión</h2><figure><div class="scroll"><svg viewBox="0 0 1302 500" role="img" aria-label="El login consulta una función especial antes de conocer la organización; la base solo entrega los datos de cuentas activas y el backend compara la contraseña." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker><marker id="b1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkbad"/></marker><marker id="d1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkdash"/></marker></defs>
+<rect x="0" y="6" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="71.0" text-anchor="middle" class="lane-txt">Usuario</text>
+<line x1="0" y1="128" x2="1302" y2="128" class="lane-sep"/>
+<rect x="0" y="128" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="193.0" text-anchor="middle" class="lane-txt">API de CENTRAL</text>
+<line x1="0" y1="250" x2="1302" y2="250" class="lane-sep"/>
+<rect x="0" y="250" width="114" height="244" class="lane-lbl"/>
+<text x="57.0" y="376.0" text-anchor="middle" class="lane-txt">Base central</text>
+<line x1="0" y1="494" x2="1302" y2="494" class="lane-sep"/>
+<polyline points="292.0,67.0 414.0,67.0 414.0,163.0" class="e" marker-end="url(#a1)"/>
+<polyline points="488.0,189.0 610.0,189.0 610.0,265.0" class="e" marker-end="url(#a1)"/>
+<polyline points="698.0,311.0 732.0,311.0" class="e" marker-end="url(#a1)"/>
+<polyline points="610.0,357.0 610.0,399.5" class="e ebad" marker-end="url(#b1)"/>
+<polyline points="880.0,311.0 1002.0,311.0 1002.0,235.0" class="e" marker-end="url(#a1)"/>
+<polyline points="1002.0,143.0 1002.0,100.5" class="e ebad" marker-end="url(#b1)"/>
+<polyline points="1090.0,189.0 1124.0,189.0" class="e" marker-end="url(#a1)"/>
+<rect x="144.0" y="41.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="218.0" y="63.5" text-anchor="middle" class="t t-act b">Envía su correo</text>
+<text x="218.0" y="78.5" text-anchor="middle" class="t t-act">y su contraseña</text>
+<rect x="340.0" y="163.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="414.0" y="185.5" text-anchor="middle" class="t t-act b">Busca por correo:</text>
+<text x="414.0" y="200.5" text-anchor="middle" class="t t-act">app.login_buscar()</text>
+<polygon points="610.0,265.0 698.0,311.0 610.0,357.0 522.0,311.0" class="n n-dec"/>
+<text x="610.0" y="307.5" text-anchor="middle" class="t t-dec">¿Cuenta y</text>
+<text x="610.0" y="322.5" text-anchor="middle" class="t t-dec">organización activas?</text>
+<rect x="536.0" y="399.5" width="148" height="67" rx="8" class="n n-rej"/>
+<text x="610.0" y="422.0" text-anchor="middle" class="t t-rej">Rechaza: sin filas</text>
+<text x="610.0" y="437.0" text-anchor="middle" class="t t-rej">(bloqueado, inactivo</text>
+<text x="610.0" y="452.0" text-anchor="middle" class="t t-rej">o dado de baja)</text>
+<rect x="732.0" y="285.0" width="148" height="52" rx="8" class="n n-base"/>
+<text x="806.0" y="307.5" text-anchor="middle" class="t t-base b">Devuelve una fila por org.</text>
+<text x="806.0" y="322.5" text-anchor="middle" class="t t-base">y la huella de la clave</text>
+<polygon points="1002.0,143.0 1090.0,189.0 1002.0,235.0 914.0,189.0" class="n n-dec"/>
+<text x="1002.0" y="185.5" text-anchor="middle" class="t t-dec">¿Coincide la clave</text>
+<text x="1002.0" y="200.5" text-anchor="middle" class="t t-dec">con la huella?</text>
+<rect x="928.0" y="33.5" width="148" height="67" rx="8" class="n n-rej"/>
+<text x="1002.0" y="56.0" text-anchor="middle" class="t t-rej">Rechaza el acceso</text>
+<text x="1002.0" y="71.0" text-anchor="middle" class="t t-rej">y anota el intento</text>
+<text x="1002.0" y="86.0" text-anchor="middle" class="t t-rej">fallido</text>
+<rect x="1124.0" y="155.5" width="148" height="67" rx="8" class="n n-end"/>
+<text x="1198.0" y="178.0" text-anchor="middle" class="t t-end b">Emite acceso de vida</text>
+<text x="1198.0" y="193.0" text-anchor="middle" class="t t-end">corta y refresh token</text>
+<text x="1198.0" y="208.0" text-anchor="middle" class="t t-end">(se guarda su huella)</text>
+<text x="496.0" y="182.0" text-anchor="start" class="lbl">correo</text>
+<text x="715.0" y="304.0" text-anchor="middle" class="lbl">sí</text>
+<text x="618.0" y="382.2" text-anchor="start" class="lbl lbad">no</text>
+<text x="888.0" y="304.0" text-anchor="start" class="lbl">fila(s)</text>
+<text x="1010.0" y="125.8" text-anchor="start" class="lbl lbad">no</text>
+<text x="1107.0" y="182.0" text-anchor="middle" class="lbl">sí</text>
+</svg></div><figcaption>El login consulta una función especial antes de conocer la organización; la base solo entrega los datos de cuentas activas y el backend compara la contraseña.</figcaption></figure><p class="como"><b>Cómo contarlo.</b> El login es lo único que se consulta antes de conocer la organización, por eso usa una función propia. Un usuario bloqueado, inactivo o dado de baja, o de una organización suspendida, no recibe fila. El correo identifica a una persona, única en todo el sistema; si tiene cuentas en varias organizaciones la función devuelve una fila por cada una y la API le pregunta a cuál quiere entrar. La contraseña se compara en la API de CENTRAL: la base solo guarda su huella. El token de acceso dura entre 5 y 15 minutos (la base no deja configurar otra cosa) y solo lleva los permisos de la aplicación que lo pidió.</p></section>
+<section class="fig" id="d2"><h2><span class="num">2</span> Renovar la sesión con refresh token rotativo</h2><figure><div class="scroll"><svg viewBox="0 0 1302 500" role="img" aria-label="Cada renovación entrega un refresh nuevo y deja el anterior usado; presentar uno ya usado se toma como robo y revoca toda la familia." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker><marker id="b2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkbad"/></marker><marker id="d2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkdash"/></marker></defs>
+<rect x="0" y="6" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="71.0" text-anchor="middle" class="lane-txt">Aplicación cliente</text>
+<line x1="0" y1="128" x2="1302" y2="128" class="lane-sep"/>
+<rect x="0" y="128" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="193.0" text-anchor="middle" class="lane-txt">API de CENTRAL</text>
+<line x1="0" y1="250" x2="1302" y2="250" class="lane-sep"/>
+<rect x="0" y="250" width="114" height="244" class="lane-lbl"/>
+<text x="57.0" y="376.0" text-anchor="middle" class="lane-txt">Base central</text>
+<line x1="0" y1="494" x2="1302" y2="494" class="lane-sep"/>
+<polyline points="292.0,67.0 414.0,67.0 414.0,163.0" class="e" marker-end="url(#a2)"/>
+<polyline points="488.0,189.0 610.0,189.0 610.0,265.0" class="e" marker-end="url(#a2)"/>
+<polyline points="698.0,311.0 806.0,311.0 806.0,222.5" class="e" marker-end="url(#a2)"/>
+<polyline points="610.0,357.0 610.0,407.0" class="e ebad" marker-end="url(#b2)"/>
+<polyline points="880.0,189.0 1002.0,189.0 1002.0,265.0" class="e" marker-end="url(#a2)"/>
+<polyline points="1090.0,311.0 1198.0,311.0 1198.0,222.5" class="e" marker-end="url(#a2)"/>
+<polyline points="1002.0,357.0 1002.0,407.0" class="e ebad" marker-end="url(#b2)"/>
+<rect x="144.0" y="33.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="218.0" y="56.0" text-anchor="middle" class="t t-act b">Pide un nuevo acceso</text>
+<text x="218.0" y="71.0" text-anchor="middle" class="t t-act">con client_id y</text>
+<text x="218.0" y="86.0" text-anchor="middle" class="t t-act">refresh token</text>
+<rect x="340.0" y="163.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="414.0" y="185.5" text-anchor="middle" class="t t-act b">Verifica la aplicación</text>
+<text x="414.0" y="200.5" text-anchor="middle" class="t t-act">(cliente_oauth_buscar)</text>
+<polygon points="610.0,265.0 698.0,311.0 610.0,357.0 522.0,311.0" class="n n-dec"/>
+<text x="610.0" y="307.5" text-anchor="middle" class="t t-dec">¿Aplicación</text>
+<text x="610.0" y="322.5" text-anchor="middle" class="t t-dec">activa?</text>
+<rect x="536.0" y="407.0" width="148" height="52" rx="8" class="n n-rej"/>
+<text x="610.0" y="429.5" text-anchor="middle" class="t t-rej">Rechaza: aplicación</text>
+<text x="610.0" y="444.5" text-anchor="middle" class="t t-rej">revocada o inexistente</text>
+<rect x="732.0" y="155.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="806.0" y="178.0" text-anchor="middle" class="t t-act b">Pide rotar el refresh</text>
+<text x="806.0" y="193.0" text-anchor="middle" class="t t-act">con la huella del nuevo:</text>
+<text x="806.0" y="208.0" text-anchor="middle" class="t t-act">rotar_refresh()</text>
+<polygon points="1002.0,265.0 1090.0,311.0 1002.0,357.0 914.0,311.0" class="n n-dec"/>
+<text x="1002.0" y="307.5" text-anchor="middle" class="t t-dec">¿Vigente y sin</text>
+<text x="1002.0" y="322.5" text-anchor="middle" class="t t-dec">usar antes?</text>
+<rect x="928.0" y="407.0" width="148" height="52" rx="8" class="n n-rej"/>
+<text x="1002.0" y="429.5" text-anchor="middle" class="t t-rej">Rechaza; si ya se usó,</text>
+<text x="1002.0" y="444.5" text-anchor="middle" class="t t-rej">se revoca la familia</text>
+<rect x="1124.0" y="155.5" width="148" height="67" rx="8" class="n n-end"/>
+<text x="1198.0" y="178.0" text-anchor="middle" class="t t-end b">Emite acceso corto y el</text>
+<text x="1198.0" y="193.0" text-anchor="middle" class="t t-end">nuevo refresh; el viejo</text>
+<text x="1198.0" y="208.0" text-anchor="middle" class="t t-end">queda usado</text>
+<text x="496.0" y="182.0" text-anchor="start" class="lbl">client_id</text>
+<text x="706.0" y="304.0" text-anchor="start" class="lbl">sí</text>
+<text x="618.0" y="386.0" text-anchor="start" class="lbl lbad">no</text>
+<text x="888.0" y="182.0" text-anchor="start" class="lbl">huella</text>
+<text x="1098.0" y="304.0" text-anchor="start" class="lbl">sí</text>
+<text x="1010.0" y="386.0" text-anchor="start" class="lbl lbad">no</text>
+</svg></div><figcaption>Cada renovación entrega un refresh nuevo y deja el anterior usado; presentar uno ya usado se toma como robo y revoca toda la familia.</figcaption></figure><p class="como"><b>Cómo contarlo.</b> El refresh token es de un solo uso: al renovar, CENTRAL entrega uno nuevo de la misma familia y el anterior queda usado. Si alguien presenta uno que ya se usó, se asume que fue robado y se revoca la familia entera: el usuario legítimo debe iniciar sesión otra vez. La base nunca guarda el valor del token, solo su huella, y el nuevo acceso dura entre 5 y 15 minutos y lleva solo los permisos de esa aplicación.</p></section>
+<section class="fig" id="d3"><h2><span class="num">3</span> Cierre de sesión y revocación de accesos</h2><figure><div class="scroll"><svg viewBox="0 0 1302 500" role="img" aria-label="Dar de baja a un usuario cierra sus sesiones en la misma operación: se revocan sus refresh tokens y tokens_validos_desde avanza, y cada app descarta lo emitido antes." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker><marker id="b3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkbad"/></marker><marker id="d3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkdash"/></marker></defs>
+<rect x="0" y="6" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="63.5" text-anchor="middle" class="lane-txt">Usuario o</text>
+<text x="57.0" y="78.5" text-anchor="middle" class="lane-txt">administrador</text>
+<line x1="0" y1="128" x2="1302" y2="128" class="lane-sep"/>
+<rect x="0" y="128" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="185.5" text-anchor="middle" class="lane-txt">CENTRAL y la</text>
+<text x="57.0" y="200.5" text-anchor="middle" class="lane-txt">aplicación</text>
+<line x1="0" y1="250" x2="1302" y2="250" class="lane-sep"/>
+<rect x="0" y="250" width="114" height="244" class="lane-lbl"/>
+<text x="57.0" y="376.0" text-anchor="middle" class="lane-txt">Base central</text>
+<line x1="0" y1="494" x2="1302" y2="494" class="lane-sep"/>
+<polyline points="292.0,67.0 414.0,67.0 414.0,163.0" class="e" marker-end="url(#a3)"/>
+<polyline points="488.0,189.0 610.0,189.0 610.0,277.5" class="e" marker-end="url(#a3)"/>
+<polyline points="610.0,344.5 610.0,399.5" class="e edash" marker-end="url(#d3)"/>
+<polyline points="684.0,311.0 806.0,311.0 806.0,215.0" class="e" marker-end="url(#a3)"/>
+<polyline points="880.0,189.0 1002.0,189.0 1002.0,265.0" class="e" marker-end="url(#a3)"/>
+<polyline points="1002.0,357.0 1002.0,408.0" class="e ebad" marker-end="url(#b3)"/>
+<polyline points="1090.0,311.0 1198.0,311.0 1198.0,214.0" class="e" marker-end="url(#a3)"/>
+<rect x="144.0" y="41.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="218.0" y="63.5" text-anchor="middle" class="t t-act b">Cierra sesión, o se da</text>
+<text x="218.0" y="78.5" text-anchor="middle" class="t t-act">de baja a un empleado</text>
+<rect x="340.0" y="163.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="414.0" y="185.5" text-anchor="middle" class="t t-act b">Pide revocar sus</text>
+<text x="414.0" y="200.5" text-anchor="middle" class="t t-act">accesos vigentes</text>
+<rect x="536.0" y="277.5" width="148" height="67" rx="8" class="n n-base"/>
+<text x="610.0" y="300.0" text-anchor="middle" class="t t-base b">Revoca refresh tokens,</text>
+<text x="610.0" y="315.0" text-anchor="middle" class="t t-base">anota el jti y avanza</text>
+<text x="610.0" y="330.0" text-anchor="middle" class="t t-base">tokens_validos_desde</text>
+<rect x="536.0" y="399.5" width="148" height="67" rx="8" class="n n-base"/>
+<text x="610.0" y="422.0" text-anchor="middle" class="t t-base b">Pendiente: los vencidos</text>
+<text x="610.0" y="437.0" text-anchor="middle" class="t t-base">se pueden borrar; no hay</text>
+<text x="610.0" y="452.0" text-anchor="middle" class="t t-base">limpieza automática</text>
+<rect x="732.0" y="163.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="806.0" y="185.5" text-anchor="middle" class="t t-act b">La app consulta a</text>
+<text x="806.0" y="200.5" text-anchor="middle" class="t t-act">CENTRAL (caché corta)</text>
+<polygon points="1002.0,265.0 1090.0,311.0 1002.0,357.0 914.0,311.0" class="n n-dec"/>
+<text x="1002.0" y="307.5" text-anchor="middle" class="t t-dec">¿Revocado o emitido</text>
+<text x="1002.0" y="322.5" text-anchor="middle" class="t t-dec">antes de la baja?</text>
+<rect x="928.0" y="408.0" width="148" height="50" rx="8" class="n n-rej"/>
+<text x="1002.0" y="437.0" text-anchor="middle" class="t t-rej">Rechaza la petición</text>
+<rect x="1124.0" y="164.0" width="148" height="50" rx="8" class="n n-end"/>
+<text x="1198.0" y="193.0" text-anchor="middle" class="t t-end b">Atiende la petición</text>
+<text x="496.0" y="182.0" text-anchor="start" class="lbl">revocar</text>
+<text x="618.0" y="376.0" text-anchor="start" class="lbl">vencidos</text>
+<text x="888.0" y="182.0" text-anchor="start" class="lbl">consulta</text>
+<text x="1010.0" y="386.5" text-anchor="start" class="lbl lbad">sí</text>
+<text x="1098.0" y="304.0" text-anchor="start" class="lbl">no</text>
+</svg></div><figcaption>Dar de baja a un usuario cierra sus sesiones en la misma operación: se revocan sus refresh tokens y tokens_validos_desde avanza, y cada app descarta lo emitido antes.</figcaption></figure><p class="como"><b>Cómo contarlo.</b> Revocar no borra nada: marca. Los usuarios tampoco se borran (baja lógica): si el usuario deja de estar activo (baja de un empleado), un trigger revoca sus refresh tokens, desactiva sus dispositivos y avanza tokens_validos_desde en la misma operación. Los tokens de acceso ya emitidos dejan de valer en cuanto la app consulta a CENTRAL (su caché es corta). Para un caso urgente puntual también se anota el jti en token_revocado. Hoy no hay limpieza automática de los vencidos.</p></section>
+<section class="fig" id="d4"><h2><span class="num">4</span> Alta de organización o usuario y réplica al ERP</h2><figure><div class="scroll"><svg viewBox="0 0 1302 622" role="img" aria-label="Solo la plataforma crea organizaciones y cada organización sus usuarios; la base audita y CENTRAL avisa a la aplicación por su API para que actualice su réplica con los mismos ids." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker><marker id="b4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkbad"/></marker><marker id="d4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkdash"/></marker></defs>
+<rect x="0" y="6" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="71.0" text-anchor="middle" class="lane-txt">Administrador</text>
+<line x1="0" y1="128" x2="1302" y2="128" class="lane-sep"/>
+<rect x="0" y="128" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="193.0" text-anchor="middle" class="lane-txt">API de CENTRAL</text>
+<line x1="0" y1="250" x2="1302" y2="250" class="lane-sep"/>
+<rect x="0" y="250" width="114" height="244" class="lane-lbl"/>
+<text x="57.0" y="376.0" text-anchor="middle" class="lane-txt">Base central</text>
+<line x1="0" y1="494" x2="1302" y2="494" class="lane-sep"/>
+<rect x="0" y="494" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="551.5" text-anchor="middle" class="lane-txt">Aplicación</text>
+<text x="57.0" y="566.5" text-anchor="middle" class="lane-txt">(el ERP)</text>
+<line x1="0" y1="616" x2="1302" y2="616" class="lane-sep"/>
+<polyline points="292.0,67.0 414.0,67.0 414.0,163.0" class="e" marker-end="url(#a4)"/>
+<polyline points="488.0,189.0 610.0,189.0 610.0,265.0" class="e" marker-end="url(#a4)"/>
+<polyline points="698.0,311.0 732.0,311.0" class="e" marker-end="url(#a4)"/>
+<polyline points="610.0,357.0 610.0,407.0" class="e ebad" marker-end="url(#b4)"/>
+<polyline points="880.0,311.0 1002.0,311.0 1002.0,222.5" class="e" marker-end="url(#a4)"/>
+<polyline points="1076.0,189.0 1198.0,189.0 1198.0,521.5" class="e" marker-end="url(#a4)"/>
+<rect x="144.0" y="41.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="218.0" y="63.5" text-anchor="middle" class="t t-act b">Crea una organización</text>
+<text x="218.0" y="78.5" text-anchor="middle" class="t t-act">o un usuario</text>
+<rect x="340.0" y="163.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="414.0" y="185.5" text-anchor="middle" class="t t-act b">Abre la transacción</text>
+<text x="414.0" y="200.5" text-anchor="middle" class="t t-act">con su contexto</text>
+<polygon points="610.0,265.0 698.0,311.0 610.0,357.0 522.0,311.0" class="n n-dec"/>
+<text x="610.0" y="307.5" text-anchor="middle" class="t t-dec">¿RLS lo permite y</text>
+<text x="610.0" y="322.5" text-anchor="middle" class="t t-dec">los datos son únicos?</text>
+<rect x="536.0" y="407.0" width="148" height="52" rx="8" class="n n-rej"/>
+<text x="610.0" y="429.5" text-anchor="middle" class="t t-rej">Rechaza: organización</text>
+<text x="610.0" y="444.5" text-anchor="middle" class="t t-rej">ajena o dato repetido</text>
+<rect x="732.0" y="285.0" width="148" height="52" rx="8" class="n n-base"/>
+<text x="806.0" y="307.5" text-anchor="middle" class="t t-base b">Guarda y audita</text>
+<text x="806.0" y="322.5" text-anchor="middle" class="t t-base">(sin hash ni secretos)</text>
+<rect x="928.0" y="155.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="1002.0" y="178.0" text-anchor="middle" class="t t-act b">Arma el aviso con</text>
+<text x="1002.0" y="193.0" text-anchor="middle" class="t t-act">replica_organizacion o</text>
+<text x="1002.0" y="208.0" text-anchor="middle" class="t t-act">replica_usuario</text>
+<rect x="1124.0" y="521.5" width="148" height="67" rx="8" class="n n-end"/>
+<text x="1198.0" y="544.0" text-anchor="middle" class="t t-end b">Recibe el aviso en su</text>
+<text x="1198.0" y="559.0" text-anchor="middle" class="t t-end">API y actualiza registry</text>
+<text x="1198.0" y="574.0" text-anchor="middle" class="t t-end">(mismos ids)</text>
+<text x="715.0" y="304.0" text-anchor="middle" class="lbl">sí</text>
+<text x="618.0" y="386.0" text-anchor="start" class="lbl lbad">no</text>
+<text x="1084.0" y="182.0" text-anchor="start" class="lbl">aviso por API /v1</text>
+</svg></div><figcaption>Solo la plataforma crea organizaciones y cada organización sus usuarios; la base audita y CENTRAL avisa a la aplicación por su API para que actualice su réplica con los mismos ids.</figcaption></figure><p class="como"><b>Cómo contarlo.</b> Solo la plataforma crea organizaciones; cada organización crea las cuentas de sus propios usuarios: CENTRAL busca a la persona por documento (persona_asegurar) y le abre una cuenta en la organización; una organización no puede enlazar a una persona registrada con otro correo. CENTRAL no escribe en la base de la aplicación ni la aplicación lee la de CENTRAL: CENTRAL avisa por una API versionada (/v1) y la aplicación actualiza su propia réplica, con los mismos ids. Entre las dos bases no hay clave foránea, así que la coherencia depende de ese aviso.</p></section>
+<section class="fig" id="d5"><h2><span class="num">5</span> Roles y permisos</h2><figure><div class="scroll"><svg viewBox="0 0 1302 500" role="img" aria-label="Cada aplicación tiene su catálogo de permisos con nombres estables (recurso:acción); cada organización arma roles y los asigna, y solo cuentan los permisos de la app que pide el token." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker><marker id="b5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkbad"/></marker><marker id="d5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkdash"/></marker></defs>
+<rect x="0" y="6" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="71.0" text-anchor="middle" class="lane-txt">Plataforma</text>
+<line x1="0" y1="128" x2="1302" y2="128" class="lane-sep"/>
+<rect x="0" y="128" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="185.5" text-anchor="middle" class="lane-txt">Administrador de</text>
+<text x="57.0" y="200.5" text-anchor="middle" class="lane-txt">la organización</text>
+<line x1="0" y1="250" x2="1302" y2="250" class="lane-sep"/>
+<rect x="0" y="250" width="114" height="244" class="lane-lbl"/>
+<text x="57.0" y="376.0" text-anchor="middle" class="lane-txt">Base central</text>
+<line x1="0" y1="494" x2="1302" y2="494" class="lane-sep"/>
+<polyline points="218.0,100.5 218.0,277.5" class="e" marker-end="url(#a5)"/>
+<polyline points="488.0,189.0 536.0,189.0" class="e" marker-end="url(#a5)"/>
+<polyline points="610.0,215.0 610.0,265.0" class="e" marker-end="url(#a5)"/>
+<polyline points="698.0,311.0 732.0,311.0" class="e" marker-end="url(#a5)"/>
+<polyline points="610.0,357.0 610.0,407.0" class="e ebad" marker-end="url(#b5)"/>
+<polyline points="684.0,189.0 928.0,189.0" class="e" marker-end="url(#a5)"/>
+<polyline points="1002.0,215.0 1002.0,265.0" class="e" marker-end="url(#a5)"/>
+<polyline points="1090.0,311.0 1124.0,311.0" class="e" marker-end="url(#a5)"/>
+<polyline points="1002.0,357.0 1002.0,407.0" class="e ebad" marker-end="url(#b5)"/>
+<rect x="144.0" y="33.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="218.0" y="56.0" text-anchor="middle" class="t t-act b">Registra la app y su</text>
+<text x="218.0" y="71.0" text-anchor="middle" class="t t-act">catálogo de permisos</text>
+<text x="218.0" y="86.0" text-anchor="middle" class="t t-act">(ej. compras:leer)</text>
+<rect x="144.0" y="277.5" width="148" height="67" rx="8" class="n n-base"/>
+<text x="218.0" y="300.0" text-anchor="middle" class="t t-base b">Catálogo por app; el</text>
+<text x="218.0" y="315.0" text-anchor="middle" class="t t-base">código del permiso es</text>
+<text x="218.0" y="330.0" text-anchor="middle" class="t t-base">un contrato fijo</text>
+<rect x="340.0" y="163.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="414.0" y="185.5" text-anchor="middle" class="t t-act b">Crea un rol propio</text>
+<text x="414.0" y="200.5" text-anchor="middle" class="t t-act">(o usa un rol global)</text>
+<rect x="536.0" y="163.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="610.0" y="185.5" text-anchor="middle" class="t t-act b">Asigna permisos</text>
+<text x="610.0" y="200.5" text-anchor="middle" class="t t-act">al rol</text>
+<polygon points="610.0,265.0 698.0,311.0 610.0,357.0 522.0,311.0" class="n n-dec"/>
+<text x="610.0" y="307.5" text-anchor="middle" class="t t-dec">¿El rol es suyo y</text>
+<text x="610.0" y="322.5" text-anchor="middle" class="t t-dec">no lo tiene él?</text>
+<rect x="732.0" y="285.0" width="148" height="52" rx="8" class="n n-end"/>
+<text x="806.0" y="307.5" text-anchor="middle" class="t t-end b">Permisos del</text>
+<text x="806.0" y="322.5" text-anchor="middle" class="t t-end">rol guardados</text>
+<rect x="536.0" y="407.0" width="148" height="52" rx="8" class="n n-rej"/>
+<text x="610.0" y="429.5" text-anchor="middle" class="t t-rej">Rechaza: rol ajeno,</text>
+<text x="610.0" y="444.5" text-anchor="middle" class="t t-rej">global o el propio</text>
+<rect x="928.0" y="163.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="1002.0" y="185.5" text-anchor="middle" class="t t-act b">Asigna el rol</text>
+<text x="1002.0" y="200.5" text-anchor="middle" class="t t-act">a un usuario</text>
+<polygon points="1002.0,265.0 1090.0,311.0 1002.0,357.0 914.0,311.0" class="n n-dec"/>
+<text x="1002.0" y="307.5" text-anchor="middle" class="t t-dec">¿Los ve y no es</text>
+<text x="1002.0" y="322.5" text-anchor="middle" class="t t-dec">autoasignación?</text>
+<rect x="1124.0" y="277.5" width="148" height="67" rx="8" class="n n-end"/>
+<text x="1198.0" y="300.0" text-anchor="middle" class="t t-end b">Rol asignado: sus</text>
+<text x="1198.0" y="315.0" text-anchor="middle" class="t t-end">permisos son los de</text>
+<text x="1198.0" y="330.0" text-anchor="middle" class="t t-end">sus roles</text>
+<rect x="928.0" y="407.0" width="148" height="52" rx="8" class="n n-rej"/>
+<text x="1002.0" y="429.5" text-anchor="middle" class="t t-rej">Rechaza: de otra org.</text>
+<text x="1002.0" y="444.5" text-anchor="middle" class="t t-rej">o autoasignación</text>
+<text x="226.0" y="193.0" text-anchor="start" class="lbl">publica</text>
+<text x="715.0" y="304.0" text-anchor="middle" class="lbl">sí</text>
+<text x="618.0" y="386.0" text-anchor="start" class="lbl lbad">no</text>
+<text x="806.0" y="182.0" text-anchor="middle" class="lbl">después</text>
+<text x="1107.0" y="304.0" text-anchor="middle" class="lbl">sí</text>
+<text x="1010.0" y="386.0" text-anchor="start" class="lbl lbad">no</text>
+</svg></div><figcaption>Cada aplicación tiene su catálogo de permisos con nombres estables (recurso:acción); cada organización arma roles y los asigna, y solo cuentan los permisos de la app que pide el token.</figcaption></figure><p class="como"><b>Cómo contarlo.</b> CENTRAL dice quién tiene qué; cada aplicación decide qué hace con el permiso y lo hace cumplir. El nombre de un permiso (compras:leer) es un contrato: no cambia aunque cambie la base, y la base impide renombrarlo. Cada app solo recibe los permisos de su propio catálogo. Cada organización arma sus roles y los asigna: la base solo deja usar roles globales o propios, y nadie cambia sus propios roles ni los permisos de un rol que tiene (separación de funciones). Cada permiso lleva su descripción. Un detalle: la plataforma ve todas las organizaciones, así que ninguna restricción le impide asignar el rol de una organización a un usuario de otra.</p></section>
+<section class="fig" id="d6"><h2><span class="num">6</span> Auditoría automática</h2><figure><div class="scroll"><svg viewBox="0 0 1106 378" role="img" aria-label="Un trigger registra toda asignación y revocación sin guardar secretos, y nadie con el rol de la API puede editar ni borrar el registro." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker><marker id="b6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkbad"/></marker><marker id="d6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkdash"/></marker></defs>
+<rect x="0" y="6" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="71.0" text-anchor="middle" class="lane-txt">Aplicación</text>
+<line x1="0" y1="128" x2="1106" y2="128" class="lane-sep"/>
+<rect x="0" y="128" width="114" height="244" class="lane-lbl"/>
+<text x="57.0" y="254.0" text-anchor="middle" class="lane-txt">Base central</text>
+<line x1="0" y1="372" x2="1106" y2="372" class="lane-sep"/>
+<polyline points="292.0,67.0 414.0,67.0 414.0,143.0" class="e" marker-end="url(#a6)"/>
+<polyline points="502.0,189.0 536.0,189.0" class="e" marker-end="url(#a6)"/>
+<polyline points="414.0,235.0 414.0,286.0" class="e" marker-end="url(#a6)"/>
+<polyline points="684.0,189.0 732.0,189.0" class="e" marker-end="url(#a6)"/>
+<polyline points="1002.0,93.0 1002.0,164.0" class="e ebad" marker-end="url(#b6)"/>
+<rect x="144.0" y="33.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="218.0" y="56.0" text-anchor="middle" class="t t-act b">Asigna, revoca o cambia</text>
+<text x="218.0" y="71.0" text-anchor="middle" class="t t-act">algo sensible (roles,</text>
+<text x="218.0" y="86.0" text-anchor="middle" class="t t-act">permisos, tokens, apps)</text>
+<polygon points="414.0,143.0 502.0,189.0 414.0,235.0 326.0,189.0" class="n n-dec"/>
+<text x="414.0" y="185.5" text-anchor="middle" class="t t-dec">¿Es un UPDATE sin</text>
+<text x="414.0" y="200.5" text-anchor="middle" class="t t-dec">cambios reales?</text>
+<rect x="340.0" y="286.0" width="148" height="50" rx="8" class="n n-base"/>
+<text x="414.0" y="315.0" text-anchor="middle" class="t t-base b">No registra nada</text>
+<rect x="536.0" y="155.5" width="148" height="67" rx="8" class="n n-base"/>
+<text x="610.0" y="178.0" text-anchor="middle" class="t t-base b">Guarda antes y después,</text>
+<text x="610.0" y="193.0" text-anchor="middle" class="t t-base">sin hash ni secretos,</text>
+<text x="610.0" y="208.0" text-anchor="middle" class="t t-base">con org. y usuario</text>
+<rect x="732.0" y="164.0" width="148" height="50" rx="8" class="n n-end"/>
+<text x="806.0" y="193.0" text-anchor="middle" class="t t-end b">Fila en audit_log</text>
+<rect x="928.0" y="41.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="1002.0" y="63.5" text-anchor="middle" class="t t-act b">Intenta editar o</text>
+<text x="1002.0" y="78.5" text-anchor="middle" class="t t-act">borrar audit_log</text>
+<rect x="928.0" y="164.0" width="148" height="50" rx="8" class="n n-rej"/>
+<text x="1002.0" y="193.0" text-anchor="middle" class="t t-rej">Permiso denegado</text>
+<text x="300.0" y="60.0" text-anchor="start" class="lbl">trigger</text>
+<text x="519.0" y="182.0" text-anchor="middle" class="lbl">no</text>
+<text x="422.0" y="264.5" text-anchor="start" class="lbl">sí</text>
+</svg></div><figcaption>Un trigger registra toda asignación y revocación sin guardar secretos, y nadie con el rol de la API puede editar ni borrar el registro.</figcaption></figure><p class="como"><b>Cómo contarlo.</b> La auditoría la hace un trigger, no la aplicación: no se puede olvidar ni saltar. Cubre organizaciones, usuarios, credenciales, roles, permisos de roles, roles de usuarios, parámetros, el catálogo de permisos, dispositivos, aplicaciones registradas, tokens revocados y la revocación de refresh tokens. Del refresh token solo se anota cuándo se revoca, no cada inicio de sesión.</p></section>
+<section class="fig" id="d7"><h2><span class="num">7</span> Autorización OAuth: del redirect al código</h2><figure><div class="scroll"><svg viewBox="0 0 1106 500" role="img" aria-label="CENTRAL solo devuelve al usuario a una redirect_uri HTTPS registrada y exacta, y la aplicación debe comprobar que el state que vuelve es el suyo." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker><marker id="b7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkbad"/></marker><marker id="d7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkdash"/></marker></defs>
+<rect x="0" y="6" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="71.0" text-anchor="middle" class="lane-txt">Aplicación cliente</text>
+<line x1="0" y1="128" x2="1106" y2="128" class="lane-sep"/>
+<rect x="0" y="128" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="193.0" text-anchor="middle" class="lane-txt">API de CENTRAL</text>
+<line x1="0" y1="250" x2="1106" y2="250" class="lane-sep"/>
+<rect x="0" y="250" width="114" height="244" class="lane-lbl"/>
+<text x="57.0" y="376.0" text-anchor="middle" class="lane-txt">Base central</text>
+<line x1="0" y1="494" x2="1106" y2="494" class="lane-sep"/>
+<polyline points="292.0,67.0 414.0,67.0 414.0,163.0" class="e" marker-end="url(#a7)"/>
+<polyline points="488.0,189.0 610.0,189.0 610.0,265.0" class="e" marker-end="url(#a7)"/>
+<polyline points="698.0,311.0 806.0,311.0 806.0,222.5" class="e" marker-end="url(#a7)"/>
+<polyline points="610.0,357.0 610.0,407.0" class="e ebad" marker-end="url(#b7)"/>
+<polyline points="806.0,155.5 806.0,113.0" class="e" marker-end="url(#a7)"/>
+<polyline points="894.0,67.0 928.0,67.0" class="e" marker-end="url(#a7)"/>
+<polyline points="718.0,67.0 684.0,67.0" class="e ebad" marker-end="url(#b7)"/>
+<rect x="144.0" y="33.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="218.0" y="56.0" text-anchor="middle" class="t t-act b">Envía al usuario a</text>
+<text x="218.0" y="71.0" text-anchor="middle" class="t t-act">/v1/authorize (client_id,</text>
+<text x="218.0" y="86.0" text-anchor="middle" class="t t-act">redirect_uri, state)</text>
+<rect x="340.0" y="163.0" width="148" height="52" rx="8" class="n n-act"/>
+<text x="414.0" y="185.5" text-anchor="middle" class="t t-act b">Consulta la aplicación:</text>
+<text x="414.0" y="200.5" text-anchor="middle" class="t t-act">cliente_oauth_buscar()</text>
+<polygon points="610.0,265.0 698.0,311.0 610.0,357.0 522.0,311.0" class="n n-dec"/>
+<text x="610.0" y="307.5" text-anchor="middle" class="t t-dec">¿redirect_uri exacta</text>
+<text x="610.0" y="322.5" text-anchor="middle" class="t t-dec">de las registradas?</text>
+<rect x="536.0" y="407.0" width="148" height="52" rx="8" class="n n-rej"/>
+<text x="610.0" y="429.5" text-anchor="middle" class="t t-rej">Rechaza sin redirigir:</text>
+<text x="610.0" y="444.5" text-anchor="middle" class="t t-rej">redirect_uri no válida</text>
+<rect x="732.0" y="155.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="806.0" y="178.0" text-anchor="middle" class="t t-act b">Tras el login crea un</text>
+<text x="806.0" y="193.0" text-anchor="middle" class="t t-act">código de ≤ 10 minutos</text>
+<text x="806.0" y="208.0" text-anchor="middle" class="t t-act">ligado a la redirect_uri</text>
+<polygon points="806.0,21.0 894.0,67.0 806.0,113.0 718.0,67.0" class="n n-dec"/>
+<text x="806.0" y="63.5" text-anchor="middle" class="t t-dec">¿El state que vuelve</text>
+<text x="806.0" y="78.5" text-anchor="middle" class="t t-dec">es el que envió?</text>
+<rect x="536.0" y="41.0" width="148" height="52" rx="8" class="n n-rej"/>
+<text x="610.0" y="63.5" text-anchor="middle" class="t t-rej">Rechaza: posible</text>
+<text x="610.0" y="78.5" text-anchor="middle" class="t t-rej">ataque CSRF</text>
+<rect x="928.0" y="41.0" width="148" height="52" rx="8" class="n n-end"/>
+<text x="1002.0" y="63.5" text-anchor="middle" class="t t-end b">Sigue: canjear el</text>
+<text x="1002.0" y="78.5" text-anchor="middle" class="t t-end">código (diagrama 8)</text>
+<text x="496.0" y="182.0" text-anchor="start" class="lbl">client_id</text>
+<text x="706.0" y="304.0" text-anchor="start" class="lbl">sí</text>
+<text x="618.0" y="386.0" text-anchor="start" class="lbl lbad">no</text>
+<text x="814.0" y="138.2" text-anchor="start" class="lbl">code + state</text>
+<text x="911.0" y="60.0" text-anchor="middle" class="lbl">sí</text>
+<text x="701.0" y="60.0" text-anchor="middle" class="lbl lbad">no</text>
+</svg></div><figcaption>CENTRAL solo devuelve al usuario a una redirect_uri HTTPS registrada y exacta, y la aplicación debe comprobar que el state que vuelve es el suyo.</figcaption></figure><p class="como"><b>Cómo contarlo.</b> Todo viaja por HTTPS. La redirect_uri se compara exacta con las que la aplicación registró: si no coincide, CENTRAL no redirige a ningún sitio. El state lo inventa la aplicación y CENTRAL lo devuelve sin tocarlo; la aplicación debe comprobar que es el suyo antes de seguir, para evitar ataques CSRF. El código dura 10 minutos como máximo.</p></section>
+<section class="fig" id="d8"><h2><span class="num">8</span> Canje del código por tokens</h2><figure><div class="scroll"><svg viewBox="0 0 1106 500" role="img" aria-label="El código se canjea una sola vez, solo antes de vencer y con la redirect_uri idéntica a la del pedido; entonces CENTRAL emite el acceso corto y el refresh rotativo." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker><marker id="b8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkbad"/></marker><marker id="d8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="mkdash"/></marker></defs>
+<rect x="0" y="6" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="71.0" text-anchor="middle" class="lane-txt">Aplicación cliente</text>
+<line x1="0" y1="128" x2="1106" y2="128" class="lane-sep"/>
+<rect x="0" y="128" width="114" height="122" class="lane-lbl"/>
+<text x="57.0" y="193.0" text-anchor="middle" class="lane-txt">API de CENTRAL</text>
+<line x1="0" y1="250" x2="1106" y2="250" class="lane-sep"/>
+<rect x="0" y="250" width="114" height="244" class="lane-lbl"/>
+<text x="57.0" y="376.0" text-anchor="middle" class="lane-txt">Base central</text>
+<line x1="0" y1="494" x2="1106" y2="494" class="lane-sep"/>
+<polyline points="292.0,67.0 414.0,67.0 414.0,155.5" class="e" marker-end="url(#a8)"/>
+<polyline points="488.0,189.0 610.0,189.0 610.0,265.0" class="e" marker-end="url(#a8)"/>
+<polyline points="698.0,311.0 732.0,311.0" class="e" marker-end="url(#a8)"/>
+<polyline points="610.0,357.0 610.0,407.0" class="e ebad" marker-end="url(#b8)"/>
+<polyline points="880.0,311.0 1002.0,311.0 1002.0,215.0" class="e" marker-end="url(#a8)"/>
+<rect x="144.0" y="33.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="218.0" y="56.0" text-anchor="middle" class="t t-act b">Canjea el código en</text>
+<text x="218.0" y="71.0" text-anchor="middle" class="t t-act">/v1/token con la misma</text>
+<text x="218.0" y="86.0" text-anchor="middle" class="t t-act">redirect_uri</text>
+<rect x="340.0" y="155.5" width="148" height="67" rx="8" class="n n-act"/>
+<text x="414.0" y="178.0" text-anchor="middle" class="t t-act b">Pide canjear con la</text>
+<text x="414.0" y="193.0" text-anchor="middle" class="t t-act">huella del código:</text>
+<text x="414.0" y="208.0" text-anchor="middle" class="t t-act">codigo_canjear()</text>
+<polygon points="610.0,265.0 698.0,311.0 610.0,357.0 522.0,311.0" class="n n-dec"/>
+<text x="610.0" y="307.5" text-anchor="middle" class="t t-dec">¿Sin usar, vigente</text>
+<text x="610.0" y="322.5" text-anchor="middle" class="t t-dec">y redirect_uri igual?</text>
+<rect x="536.0" y="407.0" width="148" height="52" rx="8" class="n n-rej"/>
+<text x="610.0" y="429.5" text-anchor="middle" class="t t-rej">Rechaza: usado, vencido</text>
+<text x="610.0" y="444.5" text-anchor="middle" class="t t-rej">o redirect_uri distinta</text>
+<rect x="732.0" y="285.0" width="148" height="52" rx="8" class="n n-base"/>
+<text x="806.0" y="307.5" text-anchor="middle" class="t t-base b">Gasta el código: queda</text>
+<text x="806.0" y="322.5" text-anchor="middle" class="t t-base">usado una sola vez</text>
+<rect x="928.0" y="163.0" width="148" height="52" rx="8" class="n n-end"/>
+<text x="1002.0" y="185.5" text-anchor="middle" class="t t-end b">Emite acceso de 5 a 15</text>
+<text x="1002.0" y="200.5" text-anchor="middle" class="t t-end">min y refresh rotativo</text>
+<text x="496.0" y="182.0" text-anchor="start" class="lbl">huella</text>
+<text x="715.0" y="304.0" text-anchor="middle" class="lbl">sí</text>
+<text x="618.0" y="386.0" text-anchor="start" class="lbl lbad">no</text>
+<text x="888.0" y="304.0" text-anchor="start" class="lbl">ok</text>
+</svg></div><figcaption>El código se canjea una sola vez, solo antes de vencer y con la redirect_uri idéntica a la del pedido; entonces CENTRAL emite el acceso corto y el refresh rotativo.</figcaption></figure><p class="como"><b>Cómo contarlo.</b> La base valida todo en una sola consulta y responde con un resultado (ok, usado, vencido, redirect distinta, redirect no registrada...). El código se gasta solo si todo está bien. La redirect_uri se compara exacta, sin normalizar: una barra de más ya es otra dirección.</p></section>
+</main></body></html>

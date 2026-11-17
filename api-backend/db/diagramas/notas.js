@@ -62,6 +62,25 @@ module.exports = {
 'comun.secuencia': {
   note: 'Numeración de documentos por organización: órdenes, movimientos, incidentes, facturas y secuenciales del SRI. comun.siguiente_numero() la incrementa dentro de la misma transacción, así dos usuarios nunca reciben el mismo número y no quedan saltos si algo falla.',
   cols: { clave: "Un contador por tipo de documento: 'orden_trabajo:2026', 'movimiento:transferencia', 'sri:factura:001-001'." }},
+'comun.parametro': {
+  note: 'Parámetros del negocio que la Gerencia puede ajustar sin tocar código: ciclo de cambio de aceite, aviso preventivo, IVA y milímetros mínimos de llanta. Son globales (sin org_id): todos los leen, solo la plataforma los cambia.',
+  cols: {
+    clave: 'ciclo_km, ciclo_dias, aviso_pct, iva_pct, mm_llanta_min. La vista flota.v_estado_aceite lee las tres primeras.',
+    valor: 'Siempre texto; tipo_dato dice cómo interpretarlo (int, numeric, text, bool).',
+  }},
+'comun.informe': {
+  note: 'Registro de informes y oficios emitidos. El número SRLG no lo asigna la base: lo confirma el responsable y se escribe aquí. Mientras no haya número, el informe es un borrador.',
+  cols: {
+    numero: "NULL en borradores. Al emitirse, 'INFORME N.º 0014-2026-SRLG'. Único por organización; varios borradores sin número conviven.",
+    archivo_id: 'El PDF o Word emitido, guardado en comun.archivo.',
+  }},
+'comun.cierre_mes': {
+  note: 'Meses cerrados de cada organización. Mientras exista la fila, ningún movimiento, orden, compra ni odómetro con fecha en ese mes se puede crear ni cambiar (trigger bloquear_periodo_cerrado). Cada organización cierra el suyo.',
+  cols: {
+    mes: 'Primer día del mes (2026-09-01). La clave primaria es (org_id, mes).',
+    foto_inventario: 'Copia del stock al cerrar, en JSON: prueba de cómo estaba el inventario ese día.',
+    huella_sha256: 'Hash de la foto: si alguien la alterara después, la huella ya no coincide.',
+  }},
 'comun.archivo': {
   note: 'Todo archivo del sistema vive aquí: matrículas escaneadas, revisiones, cédulas, evidencia de incidentes. Una sola tabla polimórfica en vez de un url_archivo suelto en cada entidad.',
   cols: {
@@ -277,6 +296,24 @@ module.exports = {
     orden_id: 'La OT donde se ejecutó. Opcional: un cambio de aceite en ruta puede no tener OT.',
     proximo_km: 'Se calcula al registrar, con el intervalo de la regla. Guardarlo evita recalcular la proyección en cada consulta.',
   }},
+
+'flota.odometro': {
+  note: 'Historial de lecturas de kilometraje con su fuente (GPS, orden o manual). El GPS manda, pero una lectura que retrocede se guarda marcada como incoherente y no baja el kilometraje del vehículo. Solo las coherentes y mayores actualizan flota.vehiculo.km_actuales.',
+  cols: {
+    fuente: 'gps, orden o manual. Una sola lectura por vehículo, fecha y fuente.',
+    incoherente: 'La marca el trigger cuando un GPS es menor al GPS anterior. Se conserva para auditoría.',
+    verificado: 'Una persona confirmó la lectura (foto del tablero, por ejemplo).',
+  }},
+'flota.novedad': {
+  note: 'Lo que el conductor o el técnico reporta de una unidad: ruido, falla, desgaste. Queda abierta hasta que una orden de trabajo la resuelve; entonces se cierra indicando esa orden y quién lo confirmó.',
+  cols: {
+    origen: 'acta del técnico, WhatsApp, la propia orden o registro manual.',
+    repuesto_sug_id: 'Repuesto que probablemente la resuelva; alimenta la lista de compra.',
+    orden_cierre_id: 'La orden de trabajo que resolvió la novedad. Una novedad cerrada exige fecha de cierre.',
+  }},
+'flota.modelo_lubricante': {
+  note: 'Qué aceite usa cada modelo de moto en cada organización (XTZ 125 → Ipone Katana, Pasola XC115B → Motul Scooter). Se empareja con flota.vehiculo.modelo sin distinguir mayúsculas. No va en tipo_vehiculo porque ese es la categoría (moto, auto…) y no distingue modelos.',
+  cols: { modelo: 'Texto del modelo tal como está en flota.vehiculo.modelo; único por organización sin importar mayúsculas.' }},
 
 /* ── INCIDENTES ───────────────────────────────────────────────────── */
 

@@ -189,8 +189,8 @@ registry.usuario — Réplica mínima de central.usuario: lo justo para auditar 
 
 ```text
 comun.archivo — Todo archivo del sistema vive aquí: matrículas escaneadas, revisiones, cédulas, evidencia de incidentes. Una sola tabla polimórfica en vez de un url_archivo suelto en cada entidad.
-  archivo_id bigint PK
-  org_id bigint NN → registry.organizacion
+  archivo_id bigint PK UQ
+  org_id bigint NN UQ → registry.organizacion
   entidad text NN
   entidad_id bigint NN
   url text NN
@@ -212,6 +212,19 @@ comun.audit_log — Auditoría del negocio: compras, órdenes, movimientos, veh�
   ip inet
   created_at timestamptz NN
 
+comun.cierre_mes — Meses cerrados de cada organización. Mientras exista la fila, ningún movimiento, orden, compra ni odómetro con fecha en ese mes se puede crear ni cambiar (trigger bloquear_periodo_cerrado). Cada organización cierra el suyo.
+  org_id bigint PK → registry.organizacion
+  mes date PK
+  fecha_cierre timestamptz NN
+  cerrado_por bigint NN
+  ordenes integer NN
+  unidades_egresadas numeric(14,4) NN
+  total_consumo numeric(16,4) NN
+  foto_inventario jsonb
+  huella_sha256 text
+  acta_archivo_id bigint
+  created_at timestamptz NN
+
 comun.configuracion_alerta — Quién quiere enterarse de qué y por qué canal.
   config_id bigint PK
   org_id bigint NN → registry.organizacion
@@ -219,6 +232,19 @@ comun.configuracion_alerta — Quién quiere enterarse de qué y por qué canal.
   tipo_evento text NN
   canal text NN
   activo boolean NN
+  created_at timestamptz NN
+  updated_at timestamptz NN
+
+comun.informe — Registro de informes y oficios emitidos. El número SRLG no lo asigna la base: lo confirma el responsable y se escribe aquí. Mientras no haya número, el informe es un borrador.
+  informe_id bigint PK
+  org_id bigint NN UQ → registry.organizacion
+  numero text UQ
+  tipo text NN
+  fecha_emision date NN
+  asunto text NN
+  estado text NN
+  archivo_id bigint
+  created_by bigint
   created_at timestamptz NN
   updated_at timestamptz NN
 
@@ -233,6 +259,13 @@ comun.notificacion — Cola de envíos. Se inserta aquí y un worker despacha; e
   estado text NN
   intentos integer NN
   created_at timestamptz NN
+  updated_at timestamptz NN
+
+comun.parametro — Parámetros del negocio que la Gerencia puede ajustar sin tocar código: ciclo de cambio de aceite, aviso preventivo, IVA y milímetros mínimos de llanta. Son globales (sin org_id): todos los leen, solo la plataforma los cambia.
+  clave text PK
+  valor text NN
+  tipo_dato text NN
+  descripcion text
   updated_at timestamptz NN
 
 comun.secuencia — Numeración de documentos por organización: órdenes, movimientos, incidentes, facturas y secuenciales del SRI. comun.siguiente_numero() la incrementa dentro de la misma transacción, así dos usuarios nunca reciben el mismo número y no quedan saltos si algo falla.
@@ -439,6 +472,7 @@ inventario.categoria — Catálogo de categorías de producto (filtros, lubrican
   org_id bigint NN UQ → registry.organizacion
   nombre text NN UQ
   activo boolean NN
+  excluida_de_conteo boolean NN
 
 inventario.compra — La factura del proveedor. Se registra cargando el XML o consultando al SRI con la clave de acceso. Ingresar a bodega es otro documento (un movimiento de ingreso), por líneas y a la bodega que se elija.
   compra_id bigint PK UQ
@@ -536,6 +570,7 @@ inventario.movimiento — La única puerta al stock. Ingreso, egreso, transferen
   orden_id bigint
   conteo_id bigint
   observacion text
+  concepto text
   creado_por bigint
   confirmado_por bigint
   confirmado_en timestamptz
@@ -568,6 +603,14 @@ inventario.orden_trabajo — El mantenimiento de un vehículo. Los repuestos sal
   km_cierre integer
   fecha_apertura timestamptz NN
   fecha_cierre timestamptz
+  mm_llanta_del numeric(4,1)
+  mm_llanta_tra numeric(4,1)
+  bateria_v numeric(5,2)
+  compresion_psi numeric(6,2)
+  bujia_kohm numeric(6,2)
+  tecnico_externo text
+  acta_archivo_id bigint
+  incompleta boolean NN
   observacion text
   created_at timestamptz NN
   updated_at timestamptz NN
@@ -782,6 +825,45 @@ flota.mantenimiento_ejecutado — Lo que realmente se hizo, frente a lo que la r
   proxima_fecha date
   created_at timestamptz NN
 
+flota.modelo_lubricante — Qué aceite usa cada modelo de moto en cada organización (XTZ 125 → Ipone Katana, Pasola XC115B → Motul Scooter). Se empareja con flota.vehiculo.modelo sin distinguir mayúsculas. No va en tipo_vehiculo porque ese es la categoría (moto, auto…) y no distingue modelos.
+  modelo_lubricante_id bigint PK
+  org_id bigint NN UQ → registry.organizacion
+  modelo citext NN UQ
+  producto_id bigint NN
+  created_at timestamptz NN
+
+flota.novedad — Lo que el conductor o el técnico reporta de una unidad: ruido, falla, desgaste. Queda abierta hasta que una orden de trabajo la resuelve; entonces se cierra indicando esa orden y quién lo confirmó.
+  novedad_id bigint PK
+  org_id bigint NN → registry.organizacion
+  vehiculo_id bigint
+  conductor_id bigint
+  fecha date NN
+  descripcion text NN
+  urgencia text NN
+  repuesto_sug_id bigint
+  origen text
+  estado text NN
+  orden_cierre_id bigint
+  cerrado_por bigint
+  cerrado_en timestamptz
+  created_by bigint
+  created_at timestamptz NN
+  updated_at timestamptz NN
+
+flota.odometro — Historial de lecturas de kilometraje con su fuente (GPS, orden o manual). El GPS manda, pero una lectura que retrocede se guarda marcada como incoherente y no baja el kilometraje del vehículo. Solo las coherentes y mayores actualizan flota.vehiculo.km_actuales.
+  odometro_id bigint PK
+  org_id bigint NN → registry.organizacion
+  vehiculo_id bigint NN UQ
+  fecha date NN UQ
+  km integer NN
+  fuente text NN UQ
+  reportado_por bigint
+  foto_url text
+  verificado boolean NN
+  incoherente boolean NN
+  nota text
+  created_at timestamptz NN
+
 flota.regla_mantenimiento — Cada cuántos kilómetros o días toca un servicio. Dos índices únicos parciales: una regla general por tipo de servicio, y otra más específica por tipo de vehículo que la sustituye.
   regla_id bigint PK UQ
   org_id bigint NN UQ → registry.organizacion
@@ -974,10 +1056,13 @@ comercial.suscripcion: (fin IS NULL) OR (fin >= inicio)
 comercial.suscripcion.estado: vigente | pausada | cancelada | vencida
 comercial.suscripcion: precio_snapshot >= (0)
 comun.audit_log.accion: insert | update | delete | login | logout | otro
+comun.cierre_mes: EXTRACT(day FROM mes) = (1)
 comun.configuracion_alerta.canal: push | email | sms | in_app
+comun.informe.estado: borrador | emitido | anulado
 comun.notificacion: (intentos >= 0) AND (intentos <= 10)
 comun.notificacion.canal: push | email | sms | in_app
 comun.notificacion.estado: pendiente | enviada | fallida | descartada
+comun.parametro.tipo_dato: int | numeric | text | bool
 comun.secuencia: ultimo >= 0
 flota.alerta_rastreo: (lat >= ('-90'::integer)) AND (lat <= (90))
 flota.alerta_rastreo: (lon >= ('-180'::integer)) AND (lon <= (180))
@@ -997,6 +1082,13 @@ flota.llenado_combustible: costo_total >= (0)
 flota.llenado_combustible: galones > (0)
 flota.llenado_combustible: km_actual >= 0
 flota.mantenimiento_ejecutado: km_ejecucion >= 0
+flota.novedad: (estado = 'cerrada') = (cerrado_en IS NOT NULL)
+flota.novedad: (vehiculo_id IS NOT NULL) OR (conductor_id IS NOT NULL)
+flota.novedad.estado: abierta | cerrada
+flota.novedad.origen: acta | whatsapp | orden | manual
+flota.novedad.urgencia: baja | normal | alta | critica
+flota.odometro.fuente: gps | orden | manual
+flota.odometro: km >= 0
 flota.regla_mantenimiento: (intervalo_km IS NOT NULL) OR (intervalo_dias IS NOT NULL)
 flota.regla_mantenimiento: intervalo_dias > 0
 flota.regla_mantenimiento: intervalo_km > 0
@@ -1064,9 +1156,14 @@ inventario.movimiento_detalle: costo_unitario >= (0)
 inventario.movimiento_detalle: precio_venta >= (0)
 inventario.orden_trabajo: (estado <> 'cerrada') OR ((km_cierre IS NOT NULL) AND (fecha_cierre IS NOT NULL))
 inventario.orden_trabajo: (fecha_cierre IS NULL) OR (fecha_cierre >= fecha_apertura)
+inventario.orden_trabajo: bateria_v > (0)
+inventario.orden_trabajo: bujia_kohm >= (0)
+inventario.orden_trabajo: compresion_psi > (0)
 inventario.orden_trabajo.estado: abierta | en_proceso | cerrada | anulada
 inventario.orden_trabajo: km_apertura >= 0
 inventario.orden_trabajo: km_cierre >= km_apertura
+inventario.orden_trabajo: mm_llanta_del > (0)
+inventario.orden_trabajo: mm_llanta_tra > (0)
 inventario.ot_detalle: ((tipo = 'producto') AND (producto_id IS NOT NULL)) OR ((tipo = ANY (ARRAY['servicio', 'mano_obra'])) AND (descripcion IS NOT NULL) AND (producto_id IS NULL))
 inventario.ot_detalle: cantidad > (0)
 inventario.ot_detalle: costo >= (0)
@@ -1106,6 +1203,8 @@ comercial.factura_serlogin (org_id, numero)
 comercial.plan (codigo)
 comercial.plan_modulo (plan_id, modulo_codigo)
 comercial.suscripcion (org_id, suscripcion_id)
+comun.archivo (org_id, archivo_id)
+comun.informe (org_id, numero)
 comun.notificacion (usuario_id, dedup_key) WHERE (dedup_key IS NOT NULL)
 flota.alerta_rastreo (org_id, traccar_event_id) WHERE (traccar_event_id IS NOT NULL)
 flota.conductor (org_id, cedula)
@@ -1114,6 +1213,8 @@ flota.geocerca (org_id, geocerca_id)
 flota.geocerca (org_id, traccar_geofence_id) WHERE (traccar_geofence_id IS NOT NULL)
 flota.integracion_traccar (org_id)
 flota.mantenimiento_ejecutado (orden_id, regla_id) WHERE ((orden_id IS NOT NULL) AND (regla_id IS NOT NULL))
+flota.modelo_lubricante (org_id, modelo)
+flota.odometro (vehiculo_id, fecha, fuente)
 flota.regla_mantenimiento (org_id, regla_id)
 flota.regla_mantenimiento (org_id, tipo_servicio_id, tipo_vehiculo_id) NULLS NOT DISTINCT
 flota.tipo_documento (codigo)
@@ -1203,6 +1304,8 @@ flota.conductor_documento | documento_ambito | trg_documento_ambito
 flota.integracion_traccar | auditar | trg_auditar
 flota.llenado_combustible | llenado_km | trg_llenado
 flota.mantenimiento_ejecutado | mantenimiento_proximo | trg_mantenimiento
+flota.odometro | bloquear_periodo_cerrado | trg_bloquear_periodo_cerrado
+flota.odometro | odometro_km | trg_odometro_km
 flota.vehiculo | auditar | trg_auditar
 flota.vehiculo | vehiculo_km | trg_vehiculo_km
 flota.vehiculo_documento | documento_ambito | trg_documento_ambito
@@ -1212,6 +1315,7 @@ incidentes.incidente | incidente_coherencia | trg_incidente
 incidentes.siniestro | auditar | trg_auditar
 inventario.bodega | auditar | trg_auditar
 inventario.compra | auditar | trg_auditar
+inventario.compra | bloquear_periodo_cerrado | trg_bloquear_periodo_cerrado
 inventario.compra | compra_ciclo | trg_compra_ciclo
 inventario.compra_detalle | compra_detalle_congelado | trg_compra_detalle_congelado
 inventario.conteo | auditar | trg_auditar
@@ -1221,12 +1325,14 @@ inventario.conteo | numerar | trg_numerar
 inventario.conteo_detalle | conteo_detalle_ciclo | trg_conteo_detalle
 inventario.kardex | kardex_inmutable | trg_kardex_inmutable
 inventario.movimiento | auditar | trg_auditar
+inventario.movimiento | bloquear_periodo_cerrado | trg_bloquear_periodo_cerrado
 inventario.movimiento | movimiento_ciclo | trg_movimiento_ciclo
 inventario.movimiento | movimiento_compra | trg_movimiento_compra
 inventario.movimiento | movimiento_compra_estado | trg_movimiento_compra_estado
 inventario.movimiento | numerar | trg_numerar
 inventario.movimiento_detalle | movimiento_detalle_congelado | trg_movimiento_detalle_congelado
 inventario.orden_trabajo | auditar | trg_auditar
+inventario.orden_trabajo | bloquear_periodo_cerrado | trg_bloquear_periodo_cerrado
 inventario.orden_trabajo | numerar | trg_numerar
 inventario.orden_trabajo | ot_ciclo | trg_ot_ciclo
 inventario.orden_trabajo | ot_registra_mantenimiento | trg_ot_registra_mantenimiento
