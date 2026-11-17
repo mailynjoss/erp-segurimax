@@ -7,9 +7,14 @@ Este archivo lo lee Claude Code al iniciar. Aplica a quien programe aquí y a su
 - NO modificar `db/02_flota.sql` (es copia del DDL oficial). Si falta algo, se pide un cambio al responsable.
 - `db/01_stubs.sql` son tablas de otros dominios, solo para que las FK carguen. No construir lógica sobre ellas.
 
+## Tecnología (obligatoria, igual que el ERP)
+- **Java 17, Spring Boot 4.1.1, Maven**, acceso a datos con **JDBC** (`spring-boot-starter-jdbc`) y PostgreSQL. Sin JPA/Hibernate.
+- Paquete base: `com.serlogin.api.flota.<dominio>`. Así el código se integra al ERP copiando el paquete.
+- Pruebas con JUnit 5. Las reglas de dominio se prueban sin levantar Spring.
+
 ## Arquitectura hexagonal
-Cada dominio vive en `src/<dominio>/` con tres capas:
-- `domain/`: entidades y reglas, sin dependencias externas (ni BD, ni HTTP, ni librerías).
+Cada dominio vive en `src/main/java/com/serlogin/api/flota/<dominio>/` con tres capas:
+- `domain/`: entidades y reglas, sin dependencias externas (ni BD, ni HTTP, ni Spring).
 - `application/`: casos de uso y puertos (interfaces de repositorio).
 - `infrastructure/`: adaptadores (HTTP, memoria, Postgres). La API y la BD son infraestructura, no dominios. El adaptador en memoria va primero.
 - `domain/` y `application/` nunca importan de `infrastructure/`.

@@ -14,13 +14,16 @@ docker compose down -v        # borrar y empezar limpio
 ```
 Conexión: `postgres://flota:flota_dev@127.0.0.1:5434/flota_dev`
 
+## Tecnología
+Java 17 · Spring Boot 4.1.1 · Maven · JDBC + PostgreSQL (igual que el backend del ERP).
+
 ## Estructura sugerida
 ```
-src/
+src/main/java/com/serlogin/api/flota/
   <dominio>/                 vehiculo, conductor, asignacion, ...
     domain/                  entidades y reglas (sin dependencias externas)
     application/             casos de uso + puertos (interfaces de repositorio)
-    infrastructure/          adaptadores: HTTP (REST), memoria y Postgres
+    infrastructure/          adaptadores: controller REST, memoria y JDBC/Postgres
 ```
 La API y la base de datos son infraestructura de cada dominio, no dominios aparte.
 
