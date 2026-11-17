@@ -1,0 +1,16 @@
+# Postgres local con el esquema FLOTA + datos sintéticos.
+# Uso: docker compose up -d   |   reiniciar limpio: docker compose down -v && docker compose up -d
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: flota
+      POSTGRES_PASSWORD: flota_dev
+      POSTGRES_DB: flota_dev
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - ./db:/docker-entrypoint-initdb.d:ro   # se ejecutan en orden alfabético: 00, 01, 02, 03
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:

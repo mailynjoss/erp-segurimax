@@ -1,0 +1,46 @@
+# flota-api
+
+API del dominio **Flota** de SERLOGIN ERP (vehículos, conductores, asignaciones, documentos, odómetro, mantenimiento, rastreo).
+Arquitectura **hexagonal**: dominio y casos de uso no dependen de la base de datos.
+
+## Contrato
+- Esquema: [docs/ESQUEMA_FLOTA.md](docs/ESQUEMA_FLOTA.md)
+- DDL: `db/02_flota.sql` (copia del DDL v3.1 oficial). `db/00_base.sql` y `db/01_stubs.sql` son lo mínimo para que cargue; los stubs NO son el diseño de otros dominios.
+
+## Base de datos local (datos sintéticos)
+```bash
+docker compose up -d          # Postgres en 127.0.0.1:5434, usuario flota / flota_dev
+docker compose down -v        # borrar y empezar limpio
+```
+Conexión: `postgres://flota:flota_dev@127.0.0.1:5434/flota_dev`
+
+## Estructura sugerida
+```
+src/
+  domain/          entidades y reglas (sin dependencias externas)
+  application/     casos de uso + puertos (interfaces de repositorio)
+  adapters/
+    in/            HTTP (REST)
+    out/           memory/ y postgres/ (mismo contrato, mismas pruebas)
+```
+
+## Flujo de ramas
+```
+main      producción (protegida; solo por PR aprobado)
+ └ develop  integración (protegida)
+    └ feat/<tema>   trabajo de cada ticket → PR hacia develop
+```
+- Nunca se hace push directo a `main` ni `develop`.
+- Commits: `feat:`, `fix:`, `test:`, `docs:`, `chore:`.
+- Versiones: tags SemVer desde `main` (`v0.1.0`, `v0.2.0`…).
+
+## Reglas de dominio (deben tener prueba unitaria)
+1. El km de un vehículo nunca retrocede.
+2. Un vehículo o un conductor no pueden estar en dos asignaciones que se crucen en el tiempo; cerrar = poner `fecha_fin`.
+3. `estado = 'baja'` ⇔ `deleted_at` tiene valor.
+4. Novedad cerrada ⇔ tiene `cerrado_en`; debe tener vehículo o conductor.
+5. Cédula: 10 dígitos, única por organización.
+6. Regla de mantenimiento: al menos `intervalo_km` o `intervalo_dias`.
+
+## Seguridad
+- Solo datos sintéticos. Nunca datos reales (conductores, placas, ubicaciones), `.env` ni credenciales.
