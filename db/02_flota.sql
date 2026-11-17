@@ -86,7 +86,7 @@ BEGIN
         IF EXISTS (SELECT 1 FROM flota.asignacion_vehiculo WHERE vehiculo_id = OLD.vehiculo_id AND fecha_fin IS NULL) THEN
             RAISE EXCEPTION 'El vehículo % tiene una asignación vigente; ciérrala antes de darlo de baja', OLD.placa;
         END IF;
-        IF EXISTS (SELECT 1 FROM inventario.orden_trabajo WHERE vehiculo_id = OLD.vehiculo_id AND estado IN ('abierta','en_proceso')) THEN
+        IF EXISTS (SELECT 1 FROM ordenes.orden_trabajo WHERE vehiculo_id = OLD.vehiculo_id AND estado IN ('abierta','en_proceso')) THEN
             RAISE EXCEPTION 'El vehículo % tiene una orden de trabajo abierta', OLD.placa;
         END IF;
     END IF;
@@ -407,7 +407,7 @@ CREATE TABLE flota.mantenimiento_ejecutado (
     org_id        BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
     vehiculo_id   BIGINT NOT NULL REFERENCES flota.vehiculo(vehiculo_id),
     regla_id      BIGINT REFERENCES flota.regla_mantenimiento(regla_id),
-    orden_id      BIGINT REFERENCES inventario.orden_trabajo(orden_id),
+    orden_id      BIGINT REFERENCES ordenes.orden_trabajo(orden_id),
     km_ejecucion  INT NOT NULL CONSTRAINT ck_mant_km CHECK (km_ejecucion >= 0),
     fecha         DATE NOT NULL DEFAULT CURRENT_DATE,
     proximo_km    INT,    -- los calcula la base desde la regla
@@ -447,7 +447,7 @@ BEGIN
     RETURN NULL;
 END;
 $$;
-CREATE TRIGGER ot_registra_mantenimiento AFTER UPDATE OF estado ON inventario.orden_trabajo
+CREATE TRIGGER ot_registra_mantenimiento AFTER UPDATE OF estado ON ordenes.orden_trabajo
     FOR EACH ROW WHEN (NEW.estado = 'cerrada' AND OLD.estado <> 'cerrada')
     EXECUTE FUNCTION flota.trg_ot_registra_mantenimiento();
 
@@ -540,7 +540,7 @@ CREATE TABLE flota.novedad (
     origen           TEXT CONSTRAINT ck_novedad_origen CHECK (origen IN ('acta','whatsapp','orden','manual')),
     estado           TEXT NOT NULL DEFAULT 'abierta'
                           CONSTRAINT ck_novedad_estado CHECK (estado IN ('abierta','cerrada')),
-    orden_cierre_id  BIGINT REFERENCES inventario.orden_trabajo(orden_id),
+    orden_cierre_id  BIGINT REFERENCES ordenes.orden_trabajo(orden_id),
     cerrado_por      BIGINT REFERENCES registry.usuario(usuario_id),
     cerrado_en       TIMESTAMPTZ,
     created_by       BIGINT REFERENCES registry.usuario(usuario_id),
@@ -617,7 +617,7 @@ WITH med AS (
            date_trunc('day', ot.fecha_cierre)::date AS fecha,
            ot.km_cierre  AS km,
            ot.mm_llanta_del, ot.mm_llanta_tra
-    FROM inventario.orden_trabajo ot
+    FROM ordenes.orden_trabajo ot
     WHERE ot.estado = 'cerrada'
       AND (ot.mm_llanta_del IS NOT NULL OR ot.mm_llanta_tra IS NOT NULL)
       AND ot.km_cierre IS NOT NULL
@@ -635,4 +635,3 @@ SELECT vehiculo_id, org_id, fecha, km, mm_llanta_del, mm_llanta_tra,
 FROM pares
 WHERE km_ant IS NOT NULL;
 
--- =====================================================================

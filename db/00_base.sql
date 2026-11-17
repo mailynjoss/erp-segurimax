@@ -8,6 +8,7 @@ CREATE SCHEMA IF NOT EXISTS comun;
 CREATE SCHEMA IF NOT EXISTS clientes;
 CREATE SCHEMA IF NOT EXISTS inventario;
 CREATE SCHEMA IF NOT EXISTS flota;
+CREATE SCHEMA IF NOT EXISTS ordenes;
 CREATE SCHEMA IF NOT EXISTS app;
 -- Contexto de la petición. El backend lo declara al empezar cada transacción:
 --   SELECT set_config('app.org_id', '5', true), set_config('app.usuario_id', '42', true);
