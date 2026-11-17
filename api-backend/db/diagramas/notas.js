@@ -195,7 +195,7 @@ module.exports = {
     cantidad_sistema: 'La carga la base al abrir el conteo y no se edita.',
     observacion: 'Obligatoria cuando hay diferencia. Un faltante sin explicación no se aprueba.',
   }},
-'inventario.orden_trabajo': {
+'ordenes.orden_trabajo': {
   note: 'El mantenimiento de un vehículo. Los repuestos salen de la maleta del técnico al cerrar la orden, al costo promedio; si no están en la maleta, la orden no cierra. Anularla devuelve los repuestos a la maleta.',
   cols: {
     maleta_id: 'Tiene que ser una maleta, y la del técnico de la orden.',
@@ -203,7 +203,7 @@ module.exports = {
     km_cierre: 'Obligatorio para cerrar. El vehículo vuelve a operativo con este kilometraje y se registra el mantenimiento cumplido.',
     estado: 'Un vehículo no puede tener dos órdenes abiertas.',
   }},
-'inventario.ot_detalle': {
+'ordenes.ot_detalle': {
   note: 'Repuestos, servicios y mano de obra de la orden. Solo los repuestos descuentan stock.',
   cols: {
     tipo: 'producto exige producto_id; servicio y mano_obra exigen descripción.',

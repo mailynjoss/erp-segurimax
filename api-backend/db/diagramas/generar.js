@@ -85,7 +85,7 @@ if (DESDE_ARCHIVO === -1 && fs.existsSync(DOC_IA)) {
   const limpiar = s => s.replace(/::(text|numeric)/g, '').replace(/^CHECK \(\((.*)\)\)$/, '$1');
 
   const fkDe = new Map(data.refs.map(r => [`${r.from}|${r.fromCols}`, r.to]));
-  const esquemas = ['registry', 'comun', 'comercial', 'clientes', 'inventario', 'flota', 'incidentes'];
+  const esquemas = ['registry', 'comun', 'comercial', 'clientes', 'inventario', 'flota', 'ordenes', 'incidentes'];
   let md = '';
   for (const ns of esquemas) {
     md += `\n### ${ns}\n\n\`\`\`text\n`;

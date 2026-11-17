@@ -3,7 +3,7 @@
 
 WITH esq AS (
   SELECT oid, nspname FROM pg_namespace
-  WHERE nspname IN ('registry','comun','comercial','clientes','inventario','flota','incidentes')
+  WHERE nspname IN ('registry','comun','comercial','clientes','inventario','flota','ordenes','incidentes')
 ),
 tab AS (
   SELECT c.oid, e.nspname AS ns, c.relname AS name, c.relkind
@@ -62,7 +62,7 @@ refs AS (
   JOIN pg_class tc ON tc.oid = k.confrelid
   JOIN pg_namespace tn ON tn.oid = tc.relnamespace
   WHERE k.contype = 'f'
-    AND sn.nspname IN ('registry','comun','comercial','clientes','inventario','flota','incidentes')
+    AND sn.nspname IN ('registry','comun','comercial','clientes','inventario','flota','ordenes','incidentes')
 )
 SELECT json_build_object(
   'tables', (SELECT json_agg(json_build_object(

@@ -80,7 +80,7 @@ INSERT INTO flota.tipo_servicio(tipo_servicio_id,codigo,nombre) VALUES (1,'cambi
 INSERT INTO flota.regla_mantenimiento(org_id,tipo_servicio_id,intervalo_km) VALUES (1,1,3000);
 INSERT INTO flota.conductor(conductor_id,org_id,cedula,nombre,licencia_vencimiento) VALUES (1,1,'1300000099','Pedro Chofer',current_date+365);
 SELECT setval('inventario.movimiento_movimiento_id_seq', 100), setval('flota.vehiculo_vehiculo_id_seq', 100),
-       setval('comercial.suscripcion_suscripcion_id_seq', 100), setval('inventario.orden_trabajo_orden_id_seq', 100);
+       setval('comercial.suscripcion_suscripcion_id_seq', 100), setval('ordenes.orden_trabajo_orden_id_seq', 100);
 -- de aquí en adelante actuamos como la Cooperativa A (la plataforma puede saltarse reglas de maleta)
 SELECT set_config('app.org_id','1',true);
 CREATE FUNCTION prueba.stock(b int, p int) RETURNS numeric LANGUAGE sql AS $$
@@ -132,17 +132,17 @@ SELECT prueba.probar('escribir el stock a mano', 'rechaza',
   $q$INSERT INTO inventario.stock(org_id,producto_id,bodega_id,cantidad) VALUES (1,1,1,-5)$q$, 'ck_stock_no_negativo');
 
 SELECT prueba.probar('orden que consume de la principal (no de una maleta)', 'rechaza',
-  $q$INSERT INTO inventario.orden_trabajo(org_id,numero,vehiculo_id,tipo_servicio_id,tecnico_id,maleta_id,km_apertura) VALUES (1,'',1,1,11,1,10500)$q$, 'maleta');
+  $q$INSERT INTO ordenes.orden_trabajo(org_id,numero,vehiculo_id,tipo_servicio_id,tecnico_id,maleta_id,km_apertura) VALUES (1,'',1,1,11,1,10500)$q$, 'maleta');
 SELECT prueba.probar('orden con kilometraje menor al del vehículo', 'rechaza',
-  $q$INSERT INTO inventario.orden_trabajo(org_id,numero,vehiculo_id,tipo_servicio_id,tecnico_id,maleta_id,km_apertura) VALUES (1,'',1,1,11,2,9000)$q$, 'kilometraje');
-INSERT INTO inventario.orden_trabajo(orden_id,org_id,numero,vehiculo_id,tipo_servicio_id,tecnico_id,maleta_id,km_apertura) VALUES (1,1,'',1,1,11,2,10500);
-INSERT INTO inventario.ot_detalle(orden_id,tipo,producto_id,cantidad) VALUES (1,'producto',1,1);
+  $q$INSERT INTO ordenes.orden_trabajo(org_id,numero,vehiculo_id,tipo_servicio_id,tecnico_id,maleta_id,km_apertura) VALUES (1,'',1,1,11,2,9000)$q$, 'kilometraje');
+INSERT INTO ordenes.orden_trabajo(orden_id,org_id,numero,vehiculo_id,tipo_servicio_id,tecnico_id,maleta_id,km_apertura) VALUES (1,1,'',1,1,11,2,10500);
+INSERT INTO ordenes.ot_detalle(orden_id,tipo,producto_id,cantidad) VALUES (1,'producto',1,1);
 SELECT prueba.comprobar('abrir la orden pone el vehículo en taller y la numera',
-  $q$SELECT estado='taller' AND km_actuales=10500 AND (SELECT numero FROM inventario.orden_trabajo WHERE orden_id=1) LIKE 'OT-%-00001' FROM flota.vehiculo WHERE vehiculo_id=1$q$);
+  $q$SELECT estado='taller' AND km_actuales=10500 AND (SELECT numero FROM ordenes.orden_trabajo WHERE orden_id=1) LIKE 'OT-%-00001' FROM flota.vehiculo WHERE vehiculo_id=1$q$);
 SELECT prueba.probar('segunda orden abierta del mismo vehículo', 'rechaza',
-  $q$INSERT INTO inventario.orden_trabajo(org_id,numero,vehiculo_id,tipo_servicio_id,tecnico_id,maleta_id,km_apertura) VALUES (1,'',1,1,11,2,10500)$q$, 'uq_ot_vehiculo_abierta');
+  $q$INSERT INTO ordenes.orden_trabajo(org_id,numero,vehiculo_id,tipo_servicio_id,tecnico_id,maleta_id,km_apertura) VALUES (1,'',1,1,11,2,10500)$q$, 'uq_ot_vehiculo_abierta');
 SELECT prueba.probar('cerrar la orden sin haber transferido a la maleta', 'rechaza',
-  $q$UPDATE inventario.orden_trabajo SET estado='cerrada', km_cierre=10500 WHERE orden_id=1$q$, 'Maleta de Juan');
+  $q$UPDATE ordenes.orden_trabajo SET estado='cerrada', km_cierre=10500 WHERE orden_id=1$q$, 'Maleta de Juan');
 
 SELECT prueba.probar('transferir 3 filtros y 1 aceite a la maleta', 'acepta',
   $q$INSERT INTO inventario.movimiento(movimiento_id,org_id,tipo,numero,bodega_origen_id,bodega_destino_id) VALUES (3,1,'transferencia','',1,2);
@@ -161,20 +161,20 @@ SELECT prueba.probar('transferir 50 filtros (solo hay 7)', 'rechaza',
      UPDATE inventario.movimiento SET estado='confirmado' WHERE movimiento_id=4$q$, 'Stock insuficiente');
 
 SELECT prueba.probar('cerrar la orden pidiendo 5 filtros (la maleta tiene 3)', 'rechaza',
-  $q$UPDATE inventario.ot_detalle SET cantidad=5 WHERE orden_id=1;
-     UPDATE inventario.orden_trabajo SET estado='cerrada', km_cierre=10600 WHERE orden_id=1$q$, 'Maleta de Juan: disponible 3');
-INSERT INTO inventario.ot_detalle(orden_id,tipo,producto_id,cantidad) VALUES (1,'producto',2,1);
-INSERT INTO inventario.ot_detalle(orden_id,tipo,descripcion,cantidad,costo) VALUES (1,'mano_obra','Cambio de aceite',1,5);
+  $q$UPDATE ordenes.ot_detalle SET cantidad=5 WHERE orden_id=1;
+     UPDATE ordenes.orden_trabajo SET estado='cerrada', km_cierre=10600 WHERE orden_id=1$q$, 'Maleta de Juan: disponible 3');
+INSERT INTO ordenes.ot_detalle(orden_id,tipo,producto_id,cantidad) VALUES (1,'producto',2,1);
+INSERT INTO ordenes.ot_detalle(orden_id,tipo,descripcion,cantidad,costo) VALUES (1,'mano_obra','Cambio de aceite',1,5);
 SELECT prueba.probar('cerrar la orden con 1 filtro y 1 aceite', 'acepta',
-  $q$UPDATE inventario.orden_trabajo SET estado='cerrada', km_cierre=10600 WHERE orden_id=1$q$);
+  $q$UPDATE ordenes.orden_trabajo SET estado='cerrada', km_cierre=10600 WHERE orden_id=1$q$);
 SELECT prueba.comprobar('el cierre descontó de la maleta al costo real y registró el mantenimiento',
   $q$SELECT prueba.stock(2,1)=2 AND prueba.stock(2,2)=0
-        AND (SELECT costo FROM inventario.ot_detalle WHERE orden_id=1 AND producto_id=1)=4
+        AND (SELECT costo FROM ordenes.ot_detalle WHERE orden_id=1 AND producto_id=1)=4
         AND (SELECT estado||km_actuales FROM flota.vehiculo WHERE vehiculo_id=1)='operativo10600'
         AND (SELECT proximo_km FROM flota.mantenimiento_ejecutado WHERE orden_id=1)=13600$q$);
 SELECT prueba.probar('editar una línea de la orden cerrada', 'rechaza',
-  $q$UPDATE inventario.ot_detalle SET cantidad=9 WHERE orden_id=1 AND producto_id=1$q$, 'cerrada');
-SELECT prueba.probar('anular la orden cerrada', 'acepta', $q$UPDATE inventario.orden_trabajo SET estado='anulada' WHERE orden_id=1$q$);
+  $q$UPDATE ordenes.ot_detalle SET cantidad=9 WHERE orden_id=1 AND producto_id=1$q$, 'cerrada');
+SELECT prueba.probar('anular la orden cerrada', 'acepta', $q$UPDATE ordenes.orden_trabajo SET estado='anulada' WHERE orden_id=1$q$);
 SELECT prueba.comprobar('anular devolvió los repuestos a la maleta', $q$SELECT prueba.stock(2,1)=3 AND prueba.stock(2,2)=1$q$);
 SELECT prueba.probar('devolver lo no usado a la principal', 'acepta',
   $q$INSERT INTO inventario.movimiento(movimiento_id,org_id,tipo,numero,bodega_origen_id,bodega_destino_id) VALUES (5,1,'transferencia','',2,1);
@@ -262,17 +262,17 @@ SELECT prueba.comprobar('el incidente se codificó solo', $q$SELECT codigo LIKE 
 SELECT prueba.probar('cerrar incidente sin fecha de cierre', 'rechaza',
   $q$UPDATE incidentes.incidente SET estado='cerrado' WHERE incidente_id=1$q$, 'ck_incidente_cierre');
 SELECT prueba.comprobar('la auditoría registra quién cambió qué',
-  $q$SELECT count(*) > 0 FROM comun.audit_log WHERE entidad='inventario.orden_trabajo' AND accion='update' AND usuario_id=10$q$);
+  $q$SELECT count(*) > 0 FROM comun.audit_log WHERE entidad='ordenes.orden_trabajo' AND accion='update' AND usuario_id=10$q$);
 
 
 -- ══ RLS: aislamiento entre organizaciones ═════════════════════════════
 SELECT prueba.comprobar('RLS: todas las tablas la tienen activada y forzada',
   $q$SELECT count(*) = 0 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE c.relkind = 'r' AND n.nspname IN ('registry','comun','comercial','clientes','inventario','flota','incidentes')
+     WHERE c.relkind = 'r' AND n.nspname IN ('registry','comun','comercial','clientes','inventario','flota','ordenes','incidentes')
        AND NOT (c.relrowsecurity AND c.relforcerowsecurity)$q$);
 SELECT prueba.comprobar('RLS: ninguna tabla quedó sin política',
   $q$SELECT count(*) = 0 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE c.relkind = 'r' AND n.nspname IN ('registry','comun','comercial','clientes','inventario','flota','incidentes')
+     WHERE c.relkind = 'r' AND n.nspname IN ('registry','comun','comercial','clientes','inventario','flota','ordenes','incidentes')
        AND NOT EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = n.nspname AND p.tablename = c.relname)$q$);
 SELECT prueba.comprobar('RLS: la app no es superusuario ni puede saltarse RLS',
   $q$SELECT NOT rolsuper AND NOT rolbypassrls FROM pg_roles WHERE rolname = 'serlogin_app'$q$);
@@ -345,7 +345,7 @@ SELECT prueba.probar('cierre_mes: el mes debe ser día 1', 'rechaza',
 SELECT prueba.probar('cierre_mes: movimiento en el mes cerrado', 'rechaza',
   $q$INSERT INTO inventario.movimiento(org_id,tipo,numero,fecha,bodega_destino_id) VALUES (1,'inventario_inicial','','2026-08-15',1)$q$, 'cerrado');
 SELECT prueba.probar('cierre_mes: orden de trabajo en el mes cerrado', 'rechaza',
-  $q$INSERT INTO inventario.orden_trabajo(org_id,numero,vehiculo_id,tipo_servicio_id,tecnico_id,maleta_id,km_apertura,fecha_apertura)
+  $q$INSERT INTO ordenes.orden_trabajo(org_id,numero,vehiculo_id,tipo_servicio_id,tecnico_id,maleta_id,km_apertura,fecha_apertura)
      VALUES (1,'',1,1,11,2,20000,'2026-08-10 09:00-05')$q$, 'cerrado');
 SELECT prueba.probar('cierre_mes: compra en el mes cerrado', 'rechaza',
   $q$INSERT INTO inventario.compra(org_id,proveedor_id,origen,numero_factura,fecha) VALUES (1,1,'manual','N-AGO','2026-08-20')$q$, 'cerrado');

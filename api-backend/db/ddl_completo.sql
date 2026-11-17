@@ -1,11 +1,17 @@
 -- =====================================================================
 -- SERLOGIN ERP — Base de datos del NEGOCIO
 -- Base: serlogin_erp · Motor: PostgreSQL 15+ (UNIQUE NULLS NOT DISTINCT, btree_gist)
--- Versión: 3.1
+-- Versión: 3.2
 -- Se carga junto con db/rls.sql (Row Level Security), que va después.
 -- La identidad (organizaciones, usuarios, roles, OAuth) vive en OTRA base,
 -- serlogin_central (db/central/), compartida por varios sistemas.
 -- =====================================================================
+-- Cambios 3.1 -> 3.2 (órdenes de trabajo como dominio propio):
+--   * Esquema nuevo `ordenes`: orden_trabajo y ot_detalle salen de `inventario`.
+--     Mismas columnas, restricciones y triggers; solo cambia el esquema. Las FK a flota
+--     (vehiculo, conductor, tipo_servicio) e inventario (bodega/maleta) se mantienen.
+--     Funciones: ordenes.trg_ot_ciclo y ordenes.trg_ot_detalle_congelado.
+--     Migración para bases ya creadas: db/migrations/011_ordenes_schema.sql
 -- Cambios 3.0 -> 3.1 (requerimientos gestión mensual flota/inventario):
 --   Tablas nuevas: comun.parametro, comun.informe, comun.cierre_mes,
 --     flota.odometro, flota.novedad, flota.modelo_lubricante
@@ -86,6 +92,7 @@ CREATE SCHEMA IF NOT EXISTS comercial;
 CREATE SCHEMA IF NOT EXISTS clientes;
 CREATE SCHEMA IF NOT EXISTS inventario;
 CREATE SCHEMA IF NOT EXISTS flota;
+CREATE SCHEMA IF NOT EXISTS ordenes;
 CREATE SCHEMA IF NOT EXISTS incidentes;
 CREATE SCHEMA IF NOT EXISTS app;
 
@@ -1075,7 +1082,7 @@ CREATE TABLE inventario.conteo_detalle (
 -- Ciclo: abierta -> en_proceso -> cerrada (descuenta los repuestos de la maleta
 --        del técnico, al costo promedio, y registra el mantenimiento) -> anulada
 --        (si estaba cerrada, devuelve los repuestos a la maleta).
-CREATE TABLE inventario.orden_trabajo (
+CREATE TABLE ordenes.orden_trabajo (
     orden_id         BIGSERIAL PRIMARY KEY,
     org_id           BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
     numero           TEXT NOT NULL,                   -- vacío: OT-2026-00001
@@ -1109,15 +1116,15 @@ CREATE TABLE inventario.orden_trabajo (
     CONSTRAINT ck_ot_cierre CHECK (estado <> 'cerrada' OR (km_cierre IS NOT NULL AND fecha_cierre IS NOT NULL)),
     CONSTRAINT ck_ot_fechas CHECK (fecha_cierre IS NULL OR fecha_cierre >= fecha_apertura)
 );
-CREATE INDEX ix_ot_org_estado ON inventario.orden_trabajo(org_id, estado);
+CREATE INDEX ix_ot_org_estado ON ordenes.orden_trabajo(org_id, estado);
 -- un vehículo no puede estar en dos órdenes abiertas
-CREATE UNIQUE INDEX uq_ot_vehiculo_abierta ON inventario.orden_trabajo(vehiculo_id) WHERE estado IN ('abierta','en_proceso');
-CREATE TRIGGER set_updated_at BEFORE UPDATE ON inventario.orden_trabajo
+CREATE UNIQUE INDEX uq_ot_vehiculo_abierta ON ordenes.orden_trabajo(vehiculo_id) WHERE estado IN ('abierta','en_proceso');
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON ordenes.orden_trabajo
     FOR EACH ROW EXECUTE FUNCTION public.trg_set_updated_at();
 
-CREATE TABLE inventario.ot_detalle (
+CREATE TABLE ordenes.ot_detalle (
     detalle_id  BIGSERIAL PRIMARY KEY,
-    orden_id    BIGINT NOT NULL REFERENCES inventario.orden_trabajo(orden_id) ON DELETE CASCADE,
+    orden_id    BIGINT NOT NULL REFERENCES ordenes.orden_trabajo(orden_id) ON DELETE CASCADE,
     tipo        TEXT NOT NULL CONSTRAINT ck_ot_detalle_tipo CHECK (tipo IN ('producto','servicio','mano_obra')),
     producto_id BIGINT REFERENCES inventario.producto(producto_id),
     descripcion TEXT,
@@ -1130,7 +1137,7 @@ CREATE TABLE inventario.ot_detalle (
 );
 
 ALTER TABLE inventario.movimiento
-    ADD CONSTRAINT fk_movimiento_orden  FOREIGN KEY (orden_id)  REFERENCES inventario.orden_trabajo(orden_id),
+    ADD CONSTRAINT fk_movimiento_orden  FOREIGN KEY (orden_id)  REFERENCES ordenes.orden_trabajo(orden_id),
     ADD CONSTRAINT fk_movimiento_conteo FOREIGN KEY (conteo_id) REFERENCES inventario.conteo(conteo_id);
 
 CREATE TABLE inventario.solicitud_compra (
@@ -1188,7 +1195,7 @@ END;
 $$;
 CREATE TRIGGER numerar BEFORE INSERT ON inventario.movimiento    FOR EACH ROW EXECUTE FUNCTION inventario.trg_numerar();
 CREATE TRIGGER numerar BEFORE INSERT ON inventario.conteo        FOR EACH ROW EXECUTE FUNCTION inventario.trg_numerar();
-CREATE TRIGGER numerar BEFORE INSERT ON inventario.orden_trabajo FOR EACH ROW EXECUTE FUNCTION inventario.trg_numerar();
+CREATE TRIGGER numerar BEFORE INSERT ON ordenes.orden_trabajo FOR EACH ROW EXECUTE FUNCTION inventario.trg_numerar();
 
 -- Escribe UNA línea de kardex y actualiza el stock. Es la única función que
 -- toca esas dos tablas; todo lo demás pasa por aquí.
@@ -1602,7 +1609,7 @@ CREATE TRIGGER conteo_detalle_ciclo BEFORE UPDATE OR DELETE ON inventario.conteo
     FOR EACH ROW EXECUTE FUNCTION inventario.trg_conteo_detalle();
 
 -- ── Orden de trabajo ──
-CREATE OR REPLACE FUNCTION inventario.trg_ot_ciclo()
+CREATE OR REPLACE FUNCTION ordenes.trg_ot_ciclo()
 RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE v_mov bigint; v_tipo_maleta text; v_responsable bigint; v_veh record; v_cambios text[];
 BEGIN
@@ -1631,15 +1638,15 @@ BEGIN
         NEW.fecha_cierre := coalesce(NEW.fecha_cierre, now());
         IF NEW.km_cierre IS NULL THEN RAISE EXCEPTION 'Para cerrar la orden hace falta el kilometraje de cierre'; END IF;
         PERFORM set_config('inventario.interno', 'si', true);
-        IF EXISTS (SELECT 1 FROM inventario.ot_detalle WHERE orden_id = NEW.orden_id AND tipo = 'producto') THEN
+        IF EXISTS (SELECT 1 FROM ordenes.ot_detalle WHERE orden_id = NEW.orden_id AND tipo = 'producto') THEN
             INSERT INTO inventario.movimiento(org_id, tipo, numero, bodega_origen_id, orden_id, observacion, creado_por)
             VALUES (NEW.org_id, 'orden_trabajo', '', NEW.maleta_id, NEW.orden_id, 'Consumo de la orden ' || NEW.numero, NEW.tecnico_id)
             RETURNING movimiento_id INTO v_mov;
             INSERT INTO inventario.movimiento_detalle(movimiento_id, producto_id, cantidad)
-            SELECT v_mov, producto_id, cantidad FROM inventario.ot_detalle WHERE orden_id = NEW.orden_id AND tipo = 'producto';
+            SELECT v_mov, producto_id, cantidad FROM ordenes.ot_detalle WHERE orden_id = NEW.orden_id AND tipo = 'producto';
             UPDATE inventario.movimiento SET estado = 'confirmado', confirmado_por = NEW.tecnico_id WHERE movimiento_id = v_mov;
             -- costo real de cada repuesto
-            UPDATE inventario.ot_detalle d SET costo = md.costo_unitario
+            UPDATE ordenes.ot_detalle d SET costo = md.costo_unitario
               FROM inventario.movimiento_detalle md
              WHERE md.movimiento_id = v_mov AND md.producto_id = d.producto_id AND d.orden_id = NEW.orden_id;
         END IF;
@@ -1664,15 +1671,15 @@ BEGIN
     RETURN NEW;
 END;
 $$;
-CREATE TRIGGER ot_ciclo BEFORE INSERT OR UPDATE OR DELETE ON inventario.orden_trabajo
-    FOR EACH ROW EXECUTE FUNCTION inventario.trg_ot_ciclo();
+CREATE TRIGGER ot_ciclo BEFORE INSERT OR UPDATE OR DELETE ON ordenes.orden_trabajo
+    FOR EACH ROW EXECUTE FUNCTION ordenes.trg_ot_ciclo();
 
-CREATE OR REPLACE FUNCTION inventario.trg_ot_detalle_congelado()
+CREATE OR REPLACE FUNCTION ordenes.trg_ot_detalle_congelado()
 RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE v_estado text; v_numero text;
 BEGIN
     IF current_setting('inventario.interno', true) = 'si' THEN RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END; END IF;
-    SELECT estado, numero INTO v_estado, v_numero FROM inventario.orden_trabajo
+    SELECT estado, numero INTO v_estado, v_numero FROM ordenes.orden_trabajo
      WHERE orden_id = CASE WHEN TG_OP = 'DELETE' THEN OLD.orden_id ELSE NEW.orden_id END;
     IF v_estado IN ('cerrada','anulada') THEN
         RAISE EXCEPTION 'La orden % está %: sus líneas no se pueden modificar', v_numero, v_estado;
@@ -1680,8 +1687,8 @@ BEGIN
     RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
 END;
 $$;
-CREATE TRIGGER ot_detalle_congelado BEFORE INSERT OR UPDATE OR DELETE ON inventario.ot_detalle
-    FOR EACH ROW EXECUTE FUNCTION inventario.trg_ot_detalle_congelado();
+CREATE TRIGGER ot_detalle_congelado BEFORE INSERT OR UPDATE OR DELETE ON ordenes.ot_detalle
+    FOR EACH ROW EXECUTE FUNCTION ordenes.trg_ot_detalle_congelado();
 
 -- ── Vistas ──
 CREATE VIEW inventario.v_historial_precios WITH (security_invoker = true) AS
@@ -1810,7 +1817,7 @@ BEGIN
         IF EXISTS (SELECT 1 FROM flota.asignacion_vehiculo WHERE vehiculo_id = OLD.vehiculo_id AND fecha_fin IS NULL) THEN
             RAISE EXCEPTION 'El vehículo % tiene una asignación vigente; ciérrala antes de darlo de baja', OLD.placa;
         END IF;
-        IF EXISTS (SELECT 1 FROM inventario.orden_trabajo WHERE vehiculo_id = OLD.vehiculo_id AND estado IN ('abierta','en_proceso')) THEN
+        IF EXISTS (SELECT 1 FROM ordenes.orden_trabajo WHERE vehiculo_id = OLD.vehiculo_id AND estado IN ('abierta','en_proceso')) THEN
             RAISE EXCEPTION 'El vehículo % tiene una orden de trabajo abierta', OLD.placa;
         END IF;
     END IF;
@@ -2131,7 +2138,7 @@ CREATE TABLE flota.mantenimiento_ejecutado (
     org_id        BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
     vehiculo_id   BIGINT NOT NULL REFERENCES flota.vehiculo(vehiculo_id),
     regla_id      BIGINT REFERENCES flota.regla_mantenimiento(regla_id),
-    orden_id      BIGINT REFERENCES inventario.orden_trabajo(orden_id),
+    orden_id      BIGINT REFERENCES ordenes.orden_trabajo(orden_id),
     km_ejecucion  INT NOT NULL CONSTRAINT ck_mant_km CHECK (km_ejecucion >= 0),
     fecha         DATE NOT NULL DEFAULT CURRENT_DATE,
     proximo_km    INT,    -- los calcula la base desde la regla
@@ -2171,7 +2178,7 @@ BEGIN
     RETURN NULL;
 END;
 $$;
-CREATE TRIGGER ot_registra_mantenimiento AFTER UPDATE OF estado ON inventario.orden_trabajo
+CREATE TRIGGER ot_registra_mantenimiento AFTER UPDATE OF estado ON ordenes.orden_trabajo
     FOR EACH ROW WHEN (NEW.estado = 'cerrada' AND OLD.estado <> 'cerrada')
     EXECUTE FUNCTION flota.trg_ot_registra_mantenimiento();
 
@@ -2264,7 +2271,7 @@ CREATE TABLE flota.novedad (
     origen           TEXT CONSTRAINT ck_novedad_origen CHECK (origen IN ('acta','whatsapp','orden','manual')),
     estado           TEXT NOT NULL DEFAULT 'abierta'
                           CONSTRAINT ck_novedad_estado CHECK (estado IN ('abierta','cerrada')),
-    orden_cierre_id  BIGINT REFERENCES inventario.orden_trabajo(orden_id),
+    orden_cierre_id  BIGINT REFERENCES ordenes.orden_trabajo(orden_id),
     cerrado_por      BIGINT REFERENCES registry.usuario(usuario_id),
     cerrado_en       TIMESTAMPTZ,
     created_by       BIGINT REFERENCES registry.usuario(usuario_id),
@@ -2341,7 +2348,7 @@ WITH med AS (
            date_trunc('day', ot.fecha_cierre)::date AS fecha,
            ot.km_cierre  AS km,
            ot.mm_llanta_del, ot.mm_llanta_tra
-    FROM inventario.orden_trabajo ot
+    FROM ordenes.orden_trabajo ot
     WHERE ot.estado = 'cerrada'
       AND (ot.mm_llanta_del IS NOT NULL OR ot.mm_llanta_tra IS NOT NULL)
       AND ot.km_cierre IS NOT NULL
@@ -2469,7 +2476,7 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON incidentes.siniestro
 -- =====================================================================
 -- FK diferidas (referencias cruzadas entre esquemas)
 -- =====================================================================
-ALTER TABLE inventario.orden_trabajo
+ALTER TABLE ordenes.orden_trabajo
     ADD CONSTRAINT fk_ot_vehiculo      FOREIGN KEY (vehiculo_id)      REFERENCES flota.vehiculo(vehiculo_id),
     ADD CONSTRAINT fk_ot_tipo_servicio FOREIGN KEY (tipo_servicio_id) REFERENCES flota.tipo_servicio(tipo_servicio_id),
     ADD CONSTRAINT fk_ot_conductor     FOREIGN KEY (conductor_id)     REFERENCES flota.conductor(conductor_id);
@@ -2485,7 +2492,7 @@ BEGIN
         ('clientes','cliente','cliente_id'), ('clientes','contrato','contrato_id'), ('clientes','comprobante','comprobante_id'),
         ('clientes','pago_cliente','pago_id'), ('clientes','retencion','retencion_id'),
         ('inventario','producto','producto_id'), ('inventario','bodega','bodega_id'), ('inventario','compra','compra_id'),
-        ('inventario','movimiento','movimiento_id'), ('inventario','conteo','conteo_id'), ('inventario','orden_trabajo','orden_id'),
+        ('inventario','movimiento','movimiento_id'), ('inventario','conteo','conteo_id'), ('ordenes','orden_trabajo','orden_id'),
         ('flota','vehiculo','vehiculo_id'), ('flota','conductor','conductor_id'), ('flota','asignacion_vehiculo','asignacion_id'),
         ('flota','integracion_traccar','integracion_id'),
         ('incidentes','incidente','incidente_id'), ('incidentes','siniestro','siniestro_id')
@@ -2552,7 +2559,7 @@ BEGIN
         ('inventario.movimiento',        'bodega_origen_id',   'inventario.bodega',          'bodega_id'),
         ('inventario.movimiento',        'bodega_destino_id',  'inventario.bodega',          'bodega_id'),
         ('inventario.movimiento',        'compra_id',          'inventario.compra',          'compra_id'),
-        ('inventario.movimiento',        'orden_id',           'inventario.orden_trabajo',   'orden_id'),
+        ('inventario.movimiento',        'orden_id',           'ordenes.orden_trabajo',   'orden_id'),
         ('inventario.movimiento',        'conteo_id',          'inventario.conteo',          'conteo_id'),
         ('inventario.movimiento',        'creado_por',         'registry.usuario',            'usuario_id'),
         ('inventario.movimiento',        'confirmado_por',     'registry.usuario',            'usuario_id'),
@@ -2560,10 +2567,10 @@ BEGIN
         ('inventario.conteo',            'bodega_id',          'inventario.bodega',          'bodega_id'),
         ('inventario.conteo',            'contado_por',        'registry.usuario',            'usuario_id'),
         ('inventario.conteo',            'aprobado_por',       'registry.usuario',            'usuario_id'),
-        ('inventario.orden_trabajo',     'vehiculo_id',        'flota.vehiculo',             'vehiculo_id'),
-        ('inventario.orden_trabajo',     'tecnico_id',         'registry.usuario',            'usuario_id'),
-        ('inventario.orden_trabajo',     'maleta_id',          'inventario.bodega',          'bodega_id'),
-        ('inventario.orden_trabajo',     'conductor_id',       'flota.conductor',            'conductor_id'),
+        ('ordenes.orden_trabajo',     'vehiculo_id',        'flota.vehiculo',             'vehiculo_id'),
+        ('ordenes.orden_trabajo',     'tecnico_id',         'registry.usuario',            'usuario_id'),
+        ('ordenes.orden_trabajo',     'maleta_id',          'inventario.bodega',          'bodega_id'),
+        ('ordenes.orden_trabajo',     'conductor_id',       'flota.conductor',            'conductor_id'),
         ('inventario.solicitud_compra',  'solicitante_id',     'registry.usuario',            'usuario_id'),
         ('inventario.solicitud_compra',  'aprobado_por',       'registry.usuario',            'usuario_id'),
         ('inventario.solicitud_compra',  'compra_id',          'inventario.compra',          'compra_id'),
@@ -2581,7 +2588,7 @@ BEGIN
         ('flota.llenado_combustible',    'conductor_id',       'flota.conductor',            'conductor_id'),
         ('flota.mantenimiento_ejecutado','vehiculo_id',        'flota.vehiculo',             'vehiculo_id'),
         ('flota.mantenimiento_ejecutado','regla_id',           'flota.regla_mantenimiento',  'regla_id'),
-        ('flota.mantenimiento_ejecutado','orden_id',           'inventario.orden_trabajo',   'orden_id'),
+        ('flota.mantenimiento_ejecutado','orden_id',           'ordenes.orden_trabajo',   'orden_id'),
         ('incidentes.incidente',         'cliente_id',         'clientes.cliente',           'cliente_id'),
         ('incidentes.incidente',         'cliente_agencia_id', 'clientes.cliente_agencia',   'cliente_agencia_id'),
         ('incidentes.incidente',         'vehiculo_id',        'flota.vehiculo',             'vehiculo_id'),
@@ -2594,13 +2601,13 @@ BEGIN
         ('comun.informe',                'created_by',         'registry.usuario',            'usuario_id'),
         ('comun.cierre_mes',             'cerrado_por',        'registry.usuario',            'usuario_id'),
         ('comun.cierre_mes',             'acta_archivo_id',    'comun.archivo',              'archivo_id'),
-        ('inventario.orden_trabajo',     'acta_archivo_id',    'comun.archivo',              'archivo_id'),
+        ('ordenes.orden_trabajo',     'acta_archivo_id',    'comun.archivo',              'archivo_id'),
         ('flota.odometro',               'vehiculo_id',        'flota.vehiculo',             'vehiculo_id'),
         ('flota.odometro',               'reportado_por',      'registry.usuario',            'usuario_id'),
         ('flota.novedad',                'vehiculo_id',        'flota.vehiculo',             'vehiculo_id'),
         ('flota.novedad',                'conductor_id',       'flota.conductor',            'conductor_id'),
         ('flota.novedad',                'repuesto_sug_id',    'inventario.producto',        'producto_id'),
-        ('flota.novedad',                'orden_cierre_id',    'inventario.orden_trabajo',   'orden_id'),
+        ('flota.novedad',                'orden_cierre_id',    'ordenes.orden_trabajo',   'orden_id'),
         ('flota.novedad',                'cerrado_por',        'registry.usuario',            'usuario_id'),
         ('flota.novedad',                'created_by',         'registry.usuario',            'usuario_id'),
         ('flota.modelo_lubricante',      'producto_id',        'inventario.producto',        'producto_id')
@@ -2622,7 +2629,7 @@ BEGIN
 END $$;
 -- Las FK diferidas de orden_trabajo tenían nombre propio: fk_ot_vehiculo y fk_ot_conductor ya
 -- fueron reemplazadas arriba; fk_ot_tipo_servicio se queda (tipo_servicio es catálogo global).
-ALTER TABLE inventario.orden_trabajo DROP CONSTRAINT IF EXISTS fk_ot_vehiculo, DROP CONSTRAINT IF EXISTS fk_ot_conductor;
+ALTER TABLE ordenes.orden_trabajo DROP CONSTRAINT IF EXISTS fk_ot_vehiculo, DROP CONSTRAINT IF EXISTS fk_ot_conductor;
 ALTER TABLE inventario.kardex     DROP CONSTRAINT IF EXISTS fk_kardex_movimiento;
 ALTER TABLE inventario.movimiento DROP CONSTRAINT IF EXISTS fk_movimiento_orden, DROP CONSTRAINT IF EXISTS fk_movimiento_conteo;
 
@@ -2656,7 +2663,7 @@ $$;
 
 CREATE TRIGGER bloquear_periodo_cerrado BEFORE INSERT OR UPDATE ON inventario.movimiento
     FOR EACH ROW EXECUTE FUNCTION comun.trg_bloquear_periodo_cerrado();
-CREATE TRIGGER bloquear_periodo_cerrado BEFORE INSERT OR UPDATE ON inventario.orden_trabajo
+CREATE TRIGGER bloquear_periodo_cerrado BEFORE INSERT OR UPDATE ON ordenes.orden_trabajo
     FOR EACH ROW EXECUTE FUNCTION comun.trg_bloquear_periodo_cerrado();
 CREATE TRIGGER bloquear_periodo_cerrado BEFORE INSERT OR UPDATE ON inventario.compra
     FOR EACH ROW EXECUTE FUNCTION comun.trg_bloquear_periodo_cerrado();

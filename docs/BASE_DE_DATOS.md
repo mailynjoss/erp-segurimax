@@ -1,6 +1,6 @@
 # Base de datos de SERLOGIN ERP
 
-Versión 3.0 · PostgreSQL 16 · **dos bases de datos** en el mismo servidor.
+Versión 3.2 · PostgreSQL 16 · **dos bases de datos** en el mismo servidor.
 
 | Base | Qué guarda | Definición |
 |---|---|---|
@@ -92,15 +92,16 @@ registry.organizacion · registry.usuario   (cada tabla del negocio lleva su org
  │    ├─ compra ─ compra_detalle           (la factura del proveedor)
  │    ├─ movimiento ─ movimiento_detalle   (LA ÚNICA PUERTA al stock)
  │    ├─ conteo ─ conteo_detalle           (inventario físico)
- │    ├─ orden_trabajo ─ ot_detalle        (el taller)
  │    └─ kardex ─ stock                    (los escribe solo la base)
+ │
+ ├─ ordenes.orden_trabajo ─ ot_detalle   (el taller: une un vehículo con los repuestos de una maleta)
  │
  ├─ flota.vehiculo ─ vehiculo_documento
  │    ├─ conductor ─ conductor_documento
  │    ├─ asignacion_vehiculo ─ cliente_agencia   (qué unidad sirve a qué agencia)
  │    ├─ alerta_rastreo ─ geocerca               (lo que manda Traccar)
  │    ├─ viaje · llenado_combustible
- │    └─ regla_mantenimiento ─ mantenimiento_ejecutado ─ orden_trabajo
+ │    └─ regla_mantenimiento ─ mantenimiento_ejecutado ─ ordenes.orden_trabajo
  │
  └─ incidentes.incidente ─ vehiculo, conductor, cliente, agencia
       └─ incidente_evento · parte_policial · reporte_ecu911 · siniestro
@@ -108,7 +109,7 @@ registry.organizacion · registry.usuario   (cada tabla del negocio lleva su org
 
 Los puentes entre esquemas son pocos y son los que cuentan la historia del negocio:
 
-- **inventario ↔ flota:** la orden de trabajo consume repuestos del inventario para un vehículo.
+- **ordenes ↔ flota e inventario:** la orden de trabajo es el puente: arma el mantenimiento de un vehículo de flota y consume repuestos de la maleta del técnico en inventario.
 - **flota → clientes:** cada vehículo se asigna a una agencia de la cooperativa.
 - **incidentes → flota y clientes:** un incidente involucra una unidad, un conductor y una agencia.
 
@@ -150,7 +151,7 @@ momento, y queda "por confirmar" hasta que el técnico registra que la recibió.
 confirmarla.
 
 ### Un vehículo entra al taller
-1. Se abre una `inventario.orden_trabajo` con el vehículo, el técnico, su maleta y el kilometraje.
+1. Se abre una `ordenes.orden_trabajo` con el vehículo, el técnico, su maleta y el kilometraje.
    El vehículo pasa a estado `taller`. Un vehículo no puede tener dos órdenes abiertas.
 2. Se van agregando las líneas en `ot_detalle`: repuestos, servicios o mano de obra.
 3. Al **cerrar** la orden (con el kilometraje de cierre) la base descuenta los repuestos de la

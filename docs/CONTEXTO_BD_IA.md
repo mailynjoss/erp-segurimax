@@ -16,7 +16,7 @@ facturación electrónica SRI (`clientes`).
 
 - PostgreSQL 16, zona horaria `America/Guayaquil`. Local: contenedor Docker `serlogin_db` (`api-backend/docker-compose.yml`) con **dos bases**:
   - **`serlogin_central`** (identidad, COMPARTIDA por varios sistemas): esquemas `central` (organizacion, usuario, credencial, dispositivo, modulo, accion, permiso, rol, rol_permiso, usuario_rol, parametro_config, usuario_evento, audit_log) y `oauth`. DDL: `api-backend/db/central/ddl_central.sql`; RLS y funciones de login: `api-backend/db/central/rls_central.sql`.
-  - **`serlogin_erp`** (negocio, v3.0): esquemas `registry` (réplica de organizacion y usuario), `comun` (archivo, notificacion, configuracion_alerta, audit_log, secuencia), `comercial` (plan, plan_modulo, suscripcion, factura_serlogin, factura_detalle, pago), `clientes`, `inventario`, `flota`, `incidentes`. DDL: `api-backend/db/ddl_completo.sql`; RLS: `api-backend/db/rls.sql`.
+  - **`serlogin_erp`** (negocio, v3.2): esquemas `registry` (réplica de organizacion y usuario), `comun` (archivo, notificacion, configuracion_alerta, audit_log, secuencia), `comercial` (plan, plan_modulo, suscripcion, factura_serlogin, factura_detalle, pago), `clientes`, `inventario`, `flota`, `ordenes` (orden_trabajo, ot_detalle; v3.2), `incidentes`. DDL: `api-backend/db/ddl_completo.sql`; RLS: `api-backend/db/rls.sql`.
 - **Entre bases no hay FK.** El negocio apunta a `registry.organizacion` / `registry.usuario`, réplicas con los MISMOS ids que central. El backend las escribe (con contexto de plataforma) en la misma operación que crea o modifica el dato en central; `app.replica_organizacion(id)` y `app.replica_usuario(id)` en central devuelven lo que hay que copiar.
 - Requiere PostgreSQL 15+ (`UNIQUE NULLS NOT DISTINCT`, `btree_gist`). Pruebas: `npm run db:probar` corre `db/pruebas/integridad_central.sql` y `db/pruebas/integridad.sql`.
 - Backend: Node.js + Express (CommonJS) con `pg` (node-postgres) y **SQL crudo, sin ORM**. Se va a reescribir con arquitectura hexagonal.
@@ -144,7 +144,7 @@ Nunca uses `SET` de sesión: con un pool, la conexión arrastraría la organizac
 - El código actual de `api-backend/src` se conecta como `postgres` a una sola base, no declara `app.org_id`/`app.usuario_id` y escribe stock directo: hay que migrarlo a dos conexiones (central para identidad, erp para negocio), rol `serlogin_app`, sincronización de `registry` y modelo de movimientos.
 - `comercial.plan_modulo.modulo_codigo` es texto: el catálogo de módulos está en la base central y no se puede referenciar con FK; el backend lo valida.
 - `usuario.empleado_id` y `conductor.empleado_id` sin FK: gancho para un futuro esquema `rrhh`.
-- `inventario.orden_trabajo.vehiculo_id`, `tipo_servicio_id` y `conductor_id` son FK diferidas (`ALTER TABLE` al final del DDL).
+- `ordenes.orden_trabajo.vehiculo_id`, `tipo_servicio_id` y `conductor_id` son FK diferidas (`ALTER TABLE` al final del DDL).
 
 ## Instrucciones para la IA
 
