@@ -41,15 +41,14 @@ $$;
 
 
 -- =====================================================================
--- REGISTRY — réplica local de la base central (serlogin_central)
--- Entre bases no hay claves foráneas. Estas dos tablas copian lo mínimo de
--- central.organizacion y central.usuario para que el negocio pueda apuntarles
--- con FK y para que RLS sepa quién es la plataforma. Los ids son los mismos
--- que en la base central y NO se generan aquí: los pone el backend al replicar,
+-- REGISTRY — organizaciones y usuarios (versión mínima)
+-- En el sistema completo estas tablas las administra otro servicio. Aquí solo
+-- existen para que las claves foráneas de flota (org_id, usuarios) carguen.
+-- Los ids los pone quien inserta; no se generan automáticamente.
 -- =====================================================================
 
 CREATE TABLE registry.organizacion (
-    org_id          BIGINT PRIMARY KEY,   -- = central.organizacion.org_id
+    org_id          BIGINT PRIMARY KEY,
     slug            CITEXT NOT NULL,
     nombre          TEXT   NOT NULL,
     tipo            TEXT   NOT NULL CONSTRAINT ck_registry_org_tipo CHECK (tipo IN ('serlogin','segurimax','cliente')),
@@ -60,7 +59,7 @@ CREATE TABLE registry.organizacion (
 CREATE UNIQUE INDEX uq_registry_org_slug ON registry.organizacion(slug) WHERE deleted_at IS NULL;
 
 CREATE TABLE registry.usuario (
-    usuario_id      BIGINT PRIMARY KEY,   -- = central.usuario.usuario_id
+    usuario_id      BIGINT PRIMARY KEY,
     org_id          BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
     nombres         TEXT   NOT NULL,
     email           CITEXT NOT NULL,

@@ -1,6 +1,6 @@
 # Esquema FLOTA (DDL v3.1)
 
-Fuente: `api-backend/db/ddl_completo.sql`. Todas las tablas operativas llevan `org_id` (cooperativa) con RLS.
+Fuente: DDL v3.1 (`db/02_flota.sql`). Todas las tablas operativas llevan `org_id` (cooperativa) con RLS.
 `NN` = obligatorio · `UQ` = único · `→` = llave foránea.
 
 ## 1. Mapa general
@@ -84,5 +84,3 @@ erDiagram
 7. Cédula del conductor: 10 dígitos, única por organización.
 8. Lat/lon dentro de rango; galones > 0; km ≥ 0.
 
-## 4. Nota
-La migración `004_flota.sql` actual es una versión simple (otro modelo, estados distintos). Este documento describe la v3.1 del DDL completo.

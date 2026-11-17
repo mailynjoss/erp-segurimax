@@ -1,6 +1,6 @@
 # Reglas para trabajar en flota-api (obligatorias)
 
-Este archivo lo lee Claude Code al iniciar. Aplica a quien programe aquí (pasante 001 y su asistente).
+Este archivo lo lee Claude Code al iniciar. Aplica a quien programe aquí y a su asistente.
 
 ## Alcance
 - Solo se trabaja el dominio **Flota**. El contrato es `docs/ESQUEMA_FLOTA.md` y `db/02_flota.sql`.
