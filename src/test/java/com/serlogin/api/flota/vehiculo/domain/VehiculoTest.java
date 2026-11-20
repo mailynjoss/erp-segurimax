@@ -3,6 +3,7 @@ package com.serlogin.api.flota.vehiculo.domain;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.serlogin.api.flota.shared.domain.catalog.vehiculo.EstadoVehiculo;
 import org.junit.jupiter.api.Test;
 
 class VehiculoTest {

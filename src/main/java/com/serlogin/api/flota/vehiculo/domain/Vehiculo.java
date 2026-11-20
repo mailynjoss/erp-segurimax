@@ -1,5 +1,7 @@
 package com.serlogin.api.flota.vehiculo.domain;
 
+import com.serlogin.api.flota.shared.domain.catalog.vehiculo.EstadoVehiculo;
+
 public class Vehiculo {
 
     private final long orgId;
@@ -23,9 +25,23 @@ public class Vehiculo {
         return new Vehiculo(orgId, tipoVehiculoId, placa.trim().toUpperCase());
     }
 
-    public long getOrgId() { return orgId; }
-    public long getTipoVehiculoId() { return tipoVehiculoId; }
-    public String getPlaca() { return placa; }
-    public int getKmActuales() { return kmActuales; }
-    public EstadoVehiculo getEstado() { return estado; }
+    public long getOrgId() {
+        return orgId;
+    }
+
+    public long getTipoVehiculoId() {
+        return tipoVehiculoId;
+    }
+
+    public String getPlaca() {
+        return placa;
+    }
+
+    public int getKmActuales() {
+        return kmActuales;
+    }
+
+    public EstadoVehiculo getEstado() {
+        return estado;
+    }
 }

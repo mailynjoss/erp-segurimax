@@ -1,4 +1,4 @@
-package com.serlogin.api.flota.vehiculo.domain;
+package com.serlogin.api.flota.shared.domain.catalog.vehiculo;
 
 public enum EstadoVehiculo {
     OPERATIVO,
