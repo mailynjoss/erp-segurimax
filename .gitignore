@@ -15,3 +15,6 @@ target/
 *.iml
 .vscode/
 HELP.md
+
+# documentación en Markdown: no se sube al repo
+*.md

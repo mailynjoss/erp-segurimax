@@ -53,31 +53,56 @@ for d in $(find "$BASE_PKG" -type d -name domain 2>/dev/null); do
 done
 [ "$malos" -eq 0 ] && ok "las ${#CAPAS[@]} capas domain/application respetan la regla de dependencias"
 
-# ── 3. contrato con el DDL: categorías de tipo_vehiculo ──────────────
-titulo "3. Contrato con el DDL (categorías de tipo_vehiculo)"
+# ── 3. contrato con el DDL: cada enum de Java contra su CHECK ─────────
+titulo "3. Contrato con el DDL (los enums de Java deben tener los mismos valores que la base)"
 DDL="db/02_flota.sql"
-# Valores del CHECK, p. ej. 'moto','auto',... (las líneas del CHECK de la tabla tipo_vehiculo)
-ddl_vals="$(sed -n '/CREATE TABLE flota.tipo_vehiculo/,/^);/p' "$DDL" \
-  | sed -n "/ck_tipo_vehiculo_categoria/,/))/p" | grep -oE "'[a-z_]+'" | tr -d "'" | sort -u)"
-ENUM="$(find "$BASE_PKG" -name 'CategoriaVehiculo.java' 2>/dev/null | head -1)"
-if [ -z "$ddl_vals" ]; then
-  falla "no pude leer las categorías de $DDL (¿cambió el DDL?)"
-elif [ -z "$ENUM" ]; then
-  aviso "no existe CategoriaVehiculo.java todavía. El DDL exige: $(echo $ddl_vals | tr ' ' ',')"
-else
-  # Sin comentarios, en una sola línea; se toma lo que hay entre "{" y el primer ";" o "}".
-  # Sirve igual si el enum está en una línea o en varias. Las constantes deben llamarse como
-  # el valor del DDL en mayúsculas (MOTO <-> 'moto').
-  cuerpo="$(sed 's#//.*##' "$ENUM" | tr '\n\r' '  ' | sed -E 's#/\*[^*]*\*+([^/*][^*]*\*+)*/##g' \
-            | sed -E 's/.*enum[[:space:]]+CategoriaVehiculo[^{]*\{([^;}]*).*/\1/')"
-  java_vals="$(printf '%s' "$cuerpo" | tr ',' '\n' | sed -E 's/\(.*\)//' | tr -d ' \t' | grep -E '^[A-Z_]+$' | tr 'A-Z' 'a-z' | sort -u)"
-  if [ "$java_vals" = "$ddl_vals" ]; then
-    ok "CategoriaVehiculo coincide con el DDL: $(echo $ddl_vals | tr ' ' ',')"
+
+# Valores permitidos por un CHECK del DDL: ddl_valores <tabla> <nombre_del_constraint>
+# Se toma la tabla completa en una línea y se lee el CHECK hasta que cierra su paréntesis,
+# así sirve igual si el CHECK ocupa una línea o varias.
+ddl_valores() {
+  sed -n "/CREATE TABLE flota\.$1 /,/^);/p" "$DDL" | tr '\n\r' '  ' | awk -v c="$2" '{
+    i = index($0, "CONSTRAINT " c " CHECK"); if (!i) exit
+    s = substr($0, i); p = index(s, "("); d = 0; out = ""
+    for (k = p; k <= length(s); k++) { ch = substr(s, k, 1)
+      if (ch == "(") d++
+      if (ch == ")") { d--; if (d == 0) break }
+      out = out ch }
+    print out }' | grep -oE "'[a-z_]+'" | tr -d "'" | sort -u
+}
+
+# Constantes de un enum de Java, en minúscula: java_valores <archivo> <NombreEnum>
+# Sin comentarios y en una sola línea; se toma lo que hay entre "{" y el primer ";" o "}".
+# Las constantes deben llamarse como el valor del DDL en mayúsculas (MOTO <-> 'moto').
+java_valores() {
+  sed 's#//.*##' "$1" | tr '\n\r' '  ' | sed -E 's#/\*[^*]*\*+([^/*][^*]*\*+)*/##g' \
+    | sed -E "s/.*enum[[:space:]]+$2[^{]*\{([^;}]*).*/\1/" \
+    | tr ',' '\n' | sed -E 's/\(.*\)//' | tr -d ' \t' | grep -E '^[A-Z_]+$' | tr 'A-Z' 'a-z' | sort -u
+}
+
+# contrato <NombreEnum> <tabla> <constraint> <si falta el archivo: "aviso" o "falla">
+contrato() {
+  local nombre="$1" tabla="$2" cons="$3" faltante="${4:-aviso}" vals_ddl vals_java archivo
+  vals_ddl="$(ddl_valores "$tabla" "$cons")"
+  archivo="$(find "$BASE_PKG" -name "$nombre.java" 2>/dev/null | head -1)"
+  if [ -z "$vals_ddl" ]; then
+    falla "no pude leer $cons de flota.$tabla en $DDL (¿cambió el DDL?)"
+  elif [ -z "$archivo" ]; then
+    if [ "$faltante" = "falla" ]; then falla "falta $nombre.java"; else
+      aviso "no existe $nombre.java todavía. El DDL (flota.$tabla) exige: $(echo $vals_ddl | tr ' ' ',')"; fi
   else
-    falla "CategoriaVehiculo no coincide con el DDL"
-    printf '           DDL : %s\n           Java: %s\n' "$(echo $ddl_vals | tr ' ' ',')" "$(echo $java_vals | tr ' ' ',')"
+    vals_java="$(java_valores "$archivo" "$nombre")"
+    if [ "$vals_java" = "$vals_ddl" ]; then
+      ok "$nombre coincide con flota.$tabla: $(echo $vals_ddl | tr ' ' ',')"
+    else
+      falla "$nombre no coincide con flota.$tabla"
+      printf '           DDL : %s\n           Java: %s\n' "$(echo $vals_ddl | tr ' ' ',')" "$(echo $vals_java | tr ' ' ',')"
+    fi
   fi
-fi
+}
+
+contrato CategoriaVehiculo tipo_vehiculo ck_tipo_vehiculo_categoria aviso   # lo estás construyendo
+contrato EstadoVehiculo    vehiculo      ck_vehiculo_estado         falla   # ya existe: debe coincidir
 
 # ── 4. pruebas del dominio tipo de vehículo ──────────────────────────
 titulo "4. Pruebas del dominio tipo de vehículo"
