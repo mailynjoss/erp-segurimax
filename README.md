@@ -25,6 +25,13 @@ Java 17 · Spring Boot 4.1.1 · Maven · JDBC + PostgreSQL (igual que el backend
 ```
 La conexión se puede cambiar con `DB_URL`, `DB_USER` y `DB_PASSWORD`.
 
+## Validar antes de integrar
+```bash
+./scripts/validar.sh               # pruebas + arquitectura + contrato con el DDL + higiene
+./scripts/validar.sh --sin-tests   # solo las revisiones rápidas
+```
+Falla (exit 1) si `domain`/`application` importan Spring o JDBC, si el enum de categorías no coincide con el DDL, si faltan pruebas o si hay archivos sensibles. Guía de un dominio concreto: [docs/GUIA_TIPO_VEHICULO.md](docs/GUIA_TIPO_VEHICULO.md).
+
 ## Estructura sugerida
 ```
 src/main/java/com/serlogin/api/flota/
