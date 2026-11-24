@@ -34,15 +34,28 @@ La conexión se puede cambiar con `DB_URL`, `DB_USER` y `DB_PASSWORD`.
 ```
 Falla (exit 1) si `domain`/`application` importan Spring o JDBC, si el enum de categorías no coincide con el DDL, si faltan pruebas o si hay archivos sensibles. Guía de un dominio concreto: [docs/GUIA_TIPO_VEHICULO.md](docs/GUIA_TIPO_VEHICULO.md).
 
-## Estructura sugerida
+## Estructura (la misma del proyecto Kumbria / ku-catastro-backend)
 ```
 src/main/java/com/serlogin/api/flota/
   <dominio>/                 vehiculo, asignacion, novedad, ...
-    domain/                  entidades y reglas (sin dependencias externas)
-    application/             casos de uso + puertos (interfaces de repositorio)
-    infrastructure/          adaptadores: controller REST, memoria y JDBC/Postgres
+    application/             in/ (caso de uso + command/) · out/ (puerto) · <X>Service
+    domain/                  entidades y reglas (sin dependencias externas) · exceptions/
+    infrastructure/
+      config/                <X>BeanConfig
+      persistence/jdbc/      <X>JdbcAdapter (Postgres)
+      memory/                repositorio en memoria (el de las pruebas)
+      web/                   <X>Controller · dto/ (<X>Request, <X>Response)
+  shared/                    Contexto, catálogos, excepciones, GlobalExceptionHandler, seguridad
 ```
-La API y la base de datos son infraestructura de cada dominio, no dominios aparte.
+La API y la base de datos son infraestructura de cada dominio, no dominios aparte. Detalle y diferencias con Kumbria (JDBC en vez de JPA; cooperativa por autenticación, no por la ruta): `CLAUDE.md`.
+
+## Probar la API en local
+Con la base arriba (`docker compose up -d`) y el perfil local, que identifica por cabeceras (solo desarrollo):
+```bash
+SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run
+curl -H "X-Org-Id: 1" http://127.0.0.1:8081/api/flota/vehiculo
+```
+Sin ese perfil toda petición responde 401. Las pruebas del adaptador JDBC usan la misma base y se omiten si no está disponible.
 
 ## Flujo de ramas
 ```
