@@ -23,7 +23,7 @@ public class TipoVehiculoService implements ManageTipoVehiculoUseCase {
         CategoriaVehiculo categoria = CategoriaVehiculo.desde(command.categoria());
         TipoVehiculo tipo = TipoVehiculo.create(command.codigo(), command.nombre(), categoria);
 
-        // se comprueba con el código ya normalizado (trim + mayúsculas), el que sale de create
+        // se comprueba con el código ya normalizado (trim + minúsculas), el que sale de create
         if (repository.existsByCodigo(tipo.getCodigo())) {
             throw TipoVehiculoConflictException.codigoAlreadyRegistered(tipo.getCodigo());
         }
