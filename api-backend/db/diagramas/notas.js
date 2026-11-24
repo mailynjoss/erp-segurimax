@@ -252,7 +252,23 @@ module.exports = {
   note: 'Catálogo de documentos exigibles, con su ámbito: de vehículo (matrícula, revisión, SOAT) o de conductor (cédula, licencia, certificado médico).',
   cols: { aplica_a: 'vehiculo o conductor. Un trigger impide registrar un documento de conductor en un vehículo, y al revés.' }},
 'flota.capacitacion': {
-  note: 'Charlas de conducción defensiva y seguridad vial. Se dictan en una agencia del cliente, por eso apunta a cliente_agencia.' },
+  note: 'Charlas de conducción defensiva y seguridad vial. Se dictan en una agencia de la cooperativa, por eso apunta a flota.agencia.' },
+'flota.agencia': {
+  note: 'Agencias de la cooperativa (Matriz, Manta, Bahía…). La cooperativa es la organización (tenant), así que sus agencias cuelgan de org_id. clientes.cliente_agencia queda para la facturación de SERLOGIN.' },
+'flota.vehiculo_org': {
+  note: 'Organizaciones que han tenido la moto. Es el anclaje de las llaves compuestas (org_id, vehiculo_id) de las tablas hijas: un hecho solo puede ser de una organización que tuvo la moto, y trasladarla no reescribe la historia.' },
+'flota.vehiculo_propiedad': {
+  note: 'Períodos de cada dueña de la moto, sin solapes. Si vuelve a una cooperativa anterior, se abre un período nuevo. El trigger en_propiedad exige que todo hecho nuevo caiga en un período de su organización.',
+  cols: {
+    desde: 'Inclusivo. -infinity = desde siempre (moto cargada sin fecha de inicio conocida).',
+    hasta: 'Exclusivo: primer día que ya no es suya. NULL = período vigente.',
+  }},
+'flota.traslado_vehiculo': {
+  note: 'El trámite de pasar una moto de una cooperativa a otra. Solo lo escribe flota.trasladar_vehiculo(), que ejecuta SERLOGIN: cierra la asignación, cierra y abre el período, cambia la dueña y registra el evento. Lo ven las dos partes.',
+  cols: { km_al_traslado: 'Kilometraje de la moto al momento del traslado.' }},
+'flota.vehiculo_evento': {
+  note: 'Bitácora de la moto: baja, retiro a taller, reemplazo, traslado. Reemplaza el CSV de movimientos de flota. Solo se agregan; corregir es agregar otro evento.',
+  cols: { fuente: 'De dónde salió el dato: acta, llamada, panel, sistema…' }},
 'flota.capacitacion_asistente': {
   note: 'Quién fue y qué nota sacó. conductor_id es opcional porque asiste gente que no es de la flota.',
   cols: { nombre: 'Se guarda el nombre aunque haya conductor_id: el asistente puede no estar registrado.' }},
@@ -260,7 +276,7 @@ module.exports = {
   note: 'Qué vehículo sirve a qué agencia y con qué conductor. Dos restricciones de exclusión impiden que un vehículo o un conductor estén en dos asignaciones que se crucen en el tiempo; cerrar es poner fecha_fin, no borrar.',
   cols: {
     fecha_fin: 'NULL = asignación vigente.',
-    conductor_id: 'Debe estar activo y con licencia vigente; si no, la base rechaza la asignación.',
+    conductor_id: 'Opcional: una moto puede estar sin conductor. Si lo hay, debe estar activo y con licencia vigente; si no, la base rechaza la asignación.',
     motivo_cambio: 'Por qué se movió la unidad. Es lo que permite leer el historial como una historia y no como una lista.',
   }},
 'flota.geocerca': {
@@ -305,8 +321,9 @@ module.exports = {
     verificado: 'Una persona confirmó la lectura (foto del tablero, por ejemplo).',
   }},
 'flota.novedad': {
-  note: 'Lo que el conductor o el técnico reporta de una unidad: ruido, falla, desgaste. Queda abierta hasta que una orden de trabajo la resuelve; entonces se cierra indicando esa orden y quién lo confirmó.',
+  note: 'Lo que el conductor o el técnico reporta de una unidad: ruido, falla, desgaste. Siempre va ligada a una moto (el conductor es opcional). Queda abierta hasta que una orden de trabajo la resuelve; entonces se cierra indicando esa orden y quién lo confirmó.',
   cols: {
+    urgencia: 'emergencia o rutina, igual que el panel.',
     origen: 'acta del técnico, WhatsApp, la propia orden o registro manual.',
     repuesto_sug_id: 'Repuesto que probablemente la resuelva; alimenta la lista de compra.',
     orden_cierre_id: 'La orden de trabajo que resolvió la novedad. Una novedad cerrada exige fecha de cierre.',

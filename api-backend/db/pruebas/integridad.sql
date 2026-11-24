@@ -374,8 +374,8 @@ SELECT prueba.probar('novedad: abierta con vehículo', 'acepta',
   $q$INSERT INTO flota.novedad(org_id,vehiculo_id,descripcion) VALUES (1,1,'Ruido en la cadena')$q$);
 SELECT prueba.probar('novedad: cerrada sin fecha de cierre', 'rechaza',
   $q$INSERT INTO flota.novedad(org_id,vehiculo_id,descripcion,estado) VALUES (1,1,'Prueba','cerrada')$q$, 'ck_novedad_cierre');
-SELECT prueba.probar('novedad: sin vehículo ni conductor', 'rechaza',
-  $q$INSERT INTO flota.novedad(org_id,descripcion) VALUES (1,'sin sujeto')$q$, 'ck_novedad_sujeto');
+SELECT prueba.probar('novedad: sin vehículo (siempre va ligada a una moto)', 'rechaza',
+  $q$INSERT INTO flota.novedad(org_id,conductor_id,descripcion) VALUES (1,1,'sin moto')$q$, 'vehiculo_id');
 SELECT prueba.probar('novedad: vehículo de otra organización', 'rechaza',
   $q$INSERT INTO flota.novedad(org_id,vehiculo_id,descripcion) VALUES (1,3,'ajeno')$q$, 'fk_novedad_vehiculo_id_org');
 
@@ -402,6 +402,115 @@ SELECT prueba.comprobar('v_estado_aceite: 1400 km recorridos, quedan 1600 y est�
 SELECT prueba.comprobar('v_estado_aceite: el vehículo de otra organización no aparece',
   $q$SELECT count(*) = 0 FROM flota.v_estado_aceite WHERE vehiculo_id = 3$q$);
 
+RESET ROLE;
+
+-- ── v3.3: flota — estados, novedad, agencias, eventos y traslado entre cooperativas ──
+-- Datos propios de este bloque (como superusuario, contexto de la Coop A)
+SELECT set_config('app.org_id','1',true), set_config('app.usuario_id','10',true);
+INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa,km_actuales) VALUES (30,1,1,'TRA-030',5000);
+INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa,km_actuales,traccar_device_id) VALUES (31,1,1,'TRA-031',100,'88');
+INSERT INTO flota.odometro(org_id,vehiculo_id,fecha,km,fuente) VALUES (1,30,current_date-10,5200,'manual');
+INSERT INTO flota.agencia(agencia_id,org_id,nombre) VALUES (1,1,'Matriz'),(2,2,'Manta');
+SELECT setval('flota.agencia_agencia_id_seq', 100);
+INSERT INTO flota.asignacion_vehiculo(org_id,vehiculo_id,agencia_id,fecha_inicio) VALUES (1,30,1,current_date-30);
+
+-- estados y novedad
+SELECT prueba.probar('estado: la moto pasa a no operativa y vuelve', 'acepta',
+  $q$UPDATE flota.vehiculo SET estado='no_operativa' WHERE vehiculo_id=30;
+     UPDATE flota.vehiculo SET estado='operativo' WHERE vehiculo_id=30$q$);
+SELECT prueba.probar('estado: valor fuera del catálogo', 'rechaza',
+  $q$UPDATE flota.vehiculo SET estado='perdida' WHERE vehiculo_id=30$q$, 'ck_vehiculo_estado');
+SELECT prueba.probar('novedad: urgencia del catálogo anterior (critica)', 'rechaza',
+  $q$INSERT INTO flota.novedad(org_id,vehiculo_id,descripcion,urgencia) VALUES (1,30,'Frenos','critica')$q$, 'ck_novedad_urgencia');
+SELECT prueba.probar('novedad: emergencia', 'acepta',
+  $q$INSERT INTO flota.novedad(org_id,vehiculo_id,fecha,descripcion,urgencia) VALUES (1,30,current_date-12,'Sin frenos','emergencia')$q$);
+SELECT prueba.comprobar('novedad: la urgencia por defecto es rutina',
+  $q$SELECT column_default = '''rutina''::text' FROM information_schema.columns
+     WHERE table_schema='flota' AND table_name='novedad' AND column_name='urgencia'$q$);
+
+-- placa, propiedad inicial y cooperativa fija
+SELECT prueba.probar('placa: la misma placa activa en otra organización', 'rechaza',
+  $q$INSERT INTO flota.vehiculo(org_id,tipo_vehiculo_id,placa) VALUES (2,1,'TRA-030')$q$, 'uq_vehiculo_placa');
+SELECT prueba.comprobar('propiedad: la moto nueva nace con su período abierto desde siempre',
+  $q$SELECT desde = '-infinity' AND hasta IS NULL FROM flota.vehiculo_propiedad WHERE vehiculo_id=30 AND org_id=1$q$);
+SELECT prueba.probar('propiedad: cambiar la cooperativa a mano', 'rechaza',
+  $q$UPDATE flota.vehiculo SET org_id=2 WHERE vehiculo_id=30$q$, 'trasladar_vehiculo');
+
+-- agencias y eventos
+SELECT prueba.probar('agencia: asignar una moto de A a una agencia de B', 'rechaza',
+  $q$INSERT INTO flota.asignacion_vehiculo(org_id,vehiculo_id,agencia_id,fecha_inicio) VALUES (1,20,2,current_date)$q$, 'fk_asignacion_vehiculo_agencia_id_org');
+SELECT prueba.probar('agencia: el mismo nombre dos veces en la cooperativa', 'rechaza',
+  $q$INSERT INTO flota.agencia(org_id,nombre) VALUES (1,'Matriz')$q$, 'uq_flota_agencia_nombre');
+SELECT prueba.probar('evento: retiro a taller', 'acepta',
+  $q$INSERT INTO flota.vehiculo_evento(evento_id,org_id,vehiculo_id,tipo,fecha,motivo,fuente) VALUES (1,1,30,'retiro_taller',current_date-8,'Cadena','acta')$q$);
+SELECT prueba.probar('evento: tipo fuera del catálogo', 'rechaza',
+  $q$INSERT INTO flota.vehiculo_evento(org_id,vehiculo_id,tipo,fecha,motivo,fuente) VALUES (1,30,'robo',current_date,'x','acta')$q$, 'ck_vehiculo_evento_tipo');
+SELECT prueba.probar('evento: no se modifica', 'rechaza',
+  $q$UPDATE flota.vehiculo_evento SET motivo='otro' WHERE evento_id=1$q$, 'no se modifican');
+
+-- traslado: solo SERLOGIN, con motivo, sin órdenes abiertas, sin pisar registros de la cooperativa de origen
+SELECT prueba.probar('traslado: una cooperativa no puede trasladar', 'rechaza',
+  $q$SELECT flota.trasladar_vehiculo(30, 2, current_date-5, 'Reasignación')$q$, 'Solo SERLOGIN');
+SELECT set_config('app.org_id','3',true);
+SELECT prueba.probar('traslado: sin motivo', 'rechaza',
+  $q$SELECT flota.trasladar_vehiculo(30, 2, current_date-5, ' ')$q$, 'motivo');
+SELECT prueba.probar('traslado: fecha futura', 'rechaza',
+  $q$SELECT flota.trasladar_vehiculo(30, 2, current_date+1, 'Reasignación')$q$, 'futura');
+SELECT prueba.probar('traslado: con una orden abierta', 'rechaza',
+  $q$INSERT INTO ordenes.orden_trabajo(org_id,numero,vehiculo_id,tipo_servicio_id,tecnico_id,maleta_id,km_apertura) VALUES (1,'',30,1,11,2,5300);
+     SELECT flota.trasladar_vehiculo(30, 2, current_date-5, 'Reasignación')$q$, 'orden de trabajo abierta');
+SELECT prueba.probar('traslado: fecha anterior a registros de la cooperativa de origen', 'rechaza',
+  $q$SELECT flota.trasladar_vehiculo(30, 2, current_date-15, 'Reasignación')$q$, 'ya tiene registros');
+SELECT prueba.probar('traslado: de A a B', 'acepta',
+  $q$SELECT flota.trasladar_vehiculo(30, 2, current_date-5, 'Reasignación a la Coop B')$q$);
+SELECT prueba.comprobar('traslado: la moto es de B, con el período de A cerrado y el de B abierto',
+  $q$SELECT (SELECT org_id FROM flota.vehiculo WHERE vehiculo_id=30) = 2
+        AND (SELECT hasta FROM flota.vehiculo_propiedad WHERE vehiculo_id=30 AND org_id=1) = current_date-5
+        AND (SELECT desde FROM flota.vehiculo_propiedad WHERE vehiculo_id=30 AND org_id=2 AND hasta IS NULL) = current_date-5$q$);
+SELECT prueba.comprobar('traslado: cerró la asignación y registró el trámite y el evento con el km',
+  $q$SELECT (SELECT fecha_fin FROM flota.asignacion_vehiculo WHERE vehiculo_id=30) = current_date-6
+        AND (SELECT km_al_traslado FROM flota.traslado_vehiculo WHERE vehiculo_id=30) = 5200
+        AND (SELECT count(*) FROM flota.vehiculo_evento WHERE vehiculo_id=30 AND tipo='traslado' AND org_id=2) = 1$q$);
+SELECT prueba.comprobar('traslado: la historia de A no se reescribe',
+  $q$SELECT org_id = 1 FROM flota.odometro WHERE vehiculo_id=30 AND fecha=current_date-10$q$);
+SELECT prueba.probar('traslado: A ya no registra hechos nuevos de la moto', 'rechaza',
+  $q$INSERT INTO flota.odometro(org_id,vehiculo_id,fecha,km,fuente) VALUES (1,30,current_date,5300,'manual')$q$, 'no tenía el vehículo');
+SELECT prueba.probar('traslado: B no registra hechos antes de recibirla', 'rechaza',
+  $q$INSERT INTO flota.odometro(org_id,vehiculo_id,fecha,km,fuente) VALUES (2,30,current_date-7,5300,'manual')$q$, 'no tenía el vehículo');
+SELECT prueba.probar('traslado: B registra la lectura de la moto recibida', 'acepta',
+  $q$INSERT INTO flota.odometro(org_id,vehiculo_id,fecha,km,fuente) VALUES (2,30,current_date-2,5300,'manual')$q$);
+SELECT prueba.probar('traslado: la moto vuelve a A', 'acepta',
+  $q$SELECT flota.trasladar_vehiculo(30, 1, current_date, 'Regresa a la Coop A')$q$);
+SELECT prueba.comprobar('traslado: tres períodos y dos organizaciones, sin duplicar',
+  $q$SELECT (SELECT count(*) FROM flota.vehiculo_propiedad WHERE vehiculo_id=30) = 3
+        AND (SELECT count(*) FROM flota.vehiculo_org WHERE vehiculo_id=30) = 2$q$);
+SELECT prueba.probar('traslado: a otra cooperativa sin el mismo servidor Traccar', 'acepta',
+  $q$SELECT flota.trasladar_vehiculo(31, 2, current_date, 'Reasignación')$q$);
+SELECT prueba.comprobar('traslado: el GPS se suelta si el servidor Traccar no es el mismo',
+  $q$SELECT traccar_device_id IS NULL FROM flota.vehiculo WHERE vehiculo_id=31$q$);
+
+-- quién ve qué después del traslado (como el backend)
+SET ROLE serlogin_app;
+SELECT set_config('app.org_id', '2', true), set_config('app.usuario_id', '', true);
+SELECT prueba.comprobar('RLS traslado: B, que tuvo la moto, sigue viendo su ficha',
+  $q$SELECT count(*) = 1 FROM flota.vehiculo WHERE vehiculo_id=30$q$);
+SELECT prueba.comprobar('RLS traslado: B ya no puede editarla',
+  $q$WITH u AS (UPDATE flota.vehiculo SET color='ROJO' WHERE vehiculo_id=30 RETURNING 1) SELECT count(*) = 0 FROM u$q$);
+SELECT prueba.comprobar('RLS traslado: B ve solo sus propias lecturas de la moto',
+  $q$SELECT count(*) = 1 AND bool_and(org_id = 2) FROM flota.odometro WHERE vehiculo_id=30$q$);
+SELECT prueba.comprobar('RLS traslado: B no ve el historial técnico de una moto que ya no es suya',
+  $q$SELECT count(*) = 0 FROM flota.v_historial_tecnico_vehiculo WHERE vehiculo_id=30$q$);
+SELECT prueba.comprobar('RLS traslado: B ve los dos trámites en los que fue parte',
+  $q$SELECT count(*) = 2 FROM flota.traslado_vehiculo WHERE vehiculo_id=30$q$);
+SELECT prueba.probar('RLS traslado: B no puede trasladar', 'rechaza',
+  $q$SELECT flota.trasladar_vehiculo(31, 1, current_date, 'x')$q$, 'Solo SERLOGIN');
+SELECT prueba.probar('RLS traslado: B no puede escribir períodos de propiedad', 'rechaza',
+  $q$INSERT INTO flota.vehiculo_propiedad(vehiculo_id,org_id,desde) VALUES (31,2,current_date+1)$q$, 'row-level security');
+SELECT set_config('app.org_id', '1', true);
+SELECT prueba.comprobar('RLS traslado: A, dueña actual, ve el historial técnico con lo que hizo B',
+  $q$SELECT count(DISTINCT org_id) = 2 FROM flota.v_historial_tecnico_vehiculo WHERE vehiculo_id=30 AND origen='odometro'$q$);
+SELECT prueba.comprobar('RLS traslado: A no ve las lecturas de B en la tabla',
+  $q$SELECT bool_and(org_id = 1) FROM flota.odometro WHERE vehiculo_id=30$q$);
 RESET ROLE;
 
 -- ── resultado ──────────────────────────────────────────────────────────

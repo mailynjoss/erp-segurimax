@@ -1,4 +1,4 @@
-# Esquema FLOTA (DDL v3.1)
+# Esquema FLOTA (DDL v3.3)
 
 Fuente: `api-backend/db/ddl_completo.sql`. Todas las tablas operativas llevan `org_id` (cooperativa) con RLS.
 `NN` = obligatorio · `UQ` = único · `→` = llave foránea.
@@ -14,6 +14,11 @@ erDiagram
     conductor ||--o{ conductor_documento : tiene
     vehiculo ||--o{ asignacion_vehiculo : "asignado en"
     conductor ||--o{ asignacion_vehiculo : conduce
+    agencia ||--o{ asignacion_vehiculo : "sirve en"
+    vehiculo ||--o{ vehiculo_org : "tuvieron"
+    vehiculo_org ||--o{ vehiculo_propiedad : periodos
+    vehiculo ||--o{ traslado_vehiculo : traslados
+    vehiculo ||--o{ vehiculo_evento : eventos
     vehiculo ||--o{ odometro : lecturas
     vehiculo ||--o{ llenado_combustible : tanqueos
     vehiculo ||--o{ viaje : recorridos
@@ -41,11 +46,22 @@ erDiagram
 ### Núcleo
 | Tabla | Qué es | Columnas clave |
 |---|---|---|
-| `vehiculo` | La unidad | `placa` UQ, `tipo_vehiculo_id` →, `numero_unidad`, `color`, `marca`, `modelo`, `anio`, `chasis`, `motor`, `cilindraje`, `km_actuales` NN, `estado` (operativo \| taller \| baja), `traccar_device_id` UQ, `gps_imei`, `gps_lat/lon`, `ultima_posicion_at`, `deleted_at` |
+| `vehiculo` | La unidad | `org_id` = cooperativa **actual**, `placa` UQ en todo el sistema, `tipo_vehiculo_id` →, `numero_unidad`, `color`, `marca`, `modelo`, `anio`, `chasis`, `motor`, `cilindraje`, `km_actuales` NN, `estado` (operativo \| taller \| no_operativa \| baja), `traccar_device_id` UQ por org, `gps_imei`, `gps_lat/lon`, `ultima_posicion_at`, `deleted_at` |
 | `conductor` | El chofer (no necesita usuario del sistema) | `cedula` UQ por org (10 dígitos), `nombre`, `telefono`, `licencia_tipo/numero/vencimiento`, `activo` |
-| `asignacion_vehiculo` | Qué vehículo sirve a qué agencia y con quién | `vehiculo_id` →, `cliente_agencia_id`, `conductor_id` →, `fecha_inicio` NN, `fecha_fin` (NULL = vigente), `motivo_cambio` |
+| `agencia` | Agencia de la cooperativa (Matriz, Manta, Bahía…) | `org_id`, `nombre` UQ por org, `direccion`, `ciudad`, `provincia`, `lat/lon`, `activo` |
+| `asignacion_vehiculo` | Qué vehículo sirve a qué agencia y con quién | `vehiculo_id` →, `agencia_id` →, `conductor_id` → (opcional: moto sin conductor), `fecha_inicio` NN, `fecha_fin` (NULL = vigente), `motivo_cambio` |
+| `vehiculo_evento` | Bitácora de la moto (reemplaza `movimientos_flota_*.csv`) | `vehiculo_id`, `tipo` (baja \| retiro_taller \| reemplazo \| traslado), `fecha`, `motivo`, `fuente`, `traslado_id`. Solo se agregan. |
 | `vehiculo_documento` | SOAT, matrícula, etc. del vehículo | `vehiculo_id` →, `tipo_documento_id` →, `numero`, `emitido_en`, `vencimiento`, `en_tramite` |
 | `conductor_documento` | Cédula, licencia, certificado médico | `conductor_id` →, `tipo_documento_id` →, `numero`, `emitido_en`, `vencimiento`, `en_tramite` |
+
+### Traslado entre cooperativas (3.3)
+| Tabla | Qué es | Columnas clave |
+|---|---|---|
+| `vehiculo_org` | Organizaciones que **han tenido** la moto | PK (`org_id`, `vehiculo_id`). Las tablas hijas apuntan aquí con su llave compuesta. |
+| `vehiculo_propiedad` | Períodos de cada dueña | `vehiculo_id`, `org_id`, `desde` (incl.; `-infinity` = desde siempre), `hasta` (excl.; NULL = vigente), `traslado_id`. Sin solapes. |
+| `traslado_vehiculo` | El trámite | `vehiculo_id`, `org_origen_id`, `org_destino_id`, `fecha_efectiva`, `km_al_traslado`, `motivo`, `estado`, quién lo pidió y ejecutó |
+
+Función `flota.trasladar_vehiculo(vehiculo, org_destino, fecha, motivo)`: solo SERLOGIN; rechaza moto de baja, con orden abierta, fecha futura o con registros de la cooperativa de origen desde esa fecha; cierra la asignación, cierra y abre el período, cambia la dueña, suelta el GPS si el servidor Traccar no es el mismo y registra el evento.
 
 ### Operación diaria
 | Tabla | Qué es | Columnas clave |
@@ -53,7 +69,7 @@ erDiagram
 | `odometro` | Lecturas de km | `vehiculo_id`, `fecha`, `km`, `fuente` (gps \| orden \| manual), `verificado`, `incoherente` |
 | `llenado_combustible` | Cada tanqueada | `vehiculo_id`, `conductor_id`, `km_actual`, `km_anterior`, `galones`, `costo_total`, `rendimiento_km_gal` (calculado), `estacion`, `fecha` |
 | `viaje` | Recorrido con inicio y fin | `vehiculo_id`, `conductor_id`, `km_inicio`, `km_fin`, `origen`, `destino`, `ruta_geojson`, `inicio_at`, `fin_at` |
-| `capacitacion` | Charlas de seguridad vial | `tipo`, `nombre`, `fecha`, `lugar`, `instructor`, `cliente_agencia_id` |
+| `capacitacion` | Charlas de seguridad vial | `tipo`, `nombre`, `fecha`, `lugar`, `instructor`, `agencia_id` |
 | `capacitacion_asistente` | Quién asistió | `cap_id` →, `conductor_id` → (opcional), `nombre`, `cedula`, `puntaje` 0-100, `aprobado`, `vencimiento` |
 
 ### Mantenimiento
@@ -61,7 +77,7 @@ erDiagram
 |---|---|---|
 | `regla_mantenimiento` | Cada cuántos km/días toca un servicio | `tipo_servicio_id` →, `tipo_vehiculo_id` → (opcional), `intervalo_km`, `intervalo_dias` (al menos uno) |
 | `mantenimiento_ejecutado` | Lo que realmente se hizo | `vehiculo_id`, `regla_id`, `orden_id`, `km_ejecucion`, `fecha`, `proximo_km`, `proxima_fecha` |
-| `novedad` | Falla o desgaste reportado | `vehiculo_id` o `conductor_id`, `descripcion`, `urgencia` (baja \| normal \| alta \| critica), `origen`, `estado` (abierta \| cerrada), `orden_cierre_id` |
+| `novedad` | Falla o desgaste reportado | `vehiculo_id` NN, `conductor_id` (opcional), `descripcion`, `urgencia` (emergencia \| rutina), `origen`, `estado` (abierta \| cerrada), `orden_cierre_id` |
 | `modelo_lubricante` | Qué aceite usa cada modelo | `modelo` (citext), `producto_id` |
 
 ### Rastreo (Traccar)
@@ -73,16 +89,21 @@ erDiagram
 
 ### Vistas
 - `v_documento_estado`: calcula vigente / por vencer / vencido de los documentos (no hay columna `estado`).
+- `v_historial_tecnico_vehiculo`: odómetro, mantenimientos y órdenes de las motos de la organización actual, incluidos los de cooperativas anteriores. Sin personas ni novedades.
 
 ## 3. Reglas que el esquema impone
 1. El km de un vehículo **nunca retrocede**. Una lectura que baja se guarda como `incoherente` y no actualiza `km_actuales`.
 2. Un vehículo o un conductor **no pueden estar en dos asignaciones que se crucen** en el tiempo (restricción de exclusión). Cerrar es poner `fecha_fin`, nunca borrar.
 3. `vehiculo.estado = 'baja'` ⇔ `deleted_at` tiene valor.
-4. Una `novedad` está `cerrada` ⇔ tiene `cerrado_en`. Debe tener vehículo o conductor.
+4. Una `novedad` está `cerrada` ⇔ tiene `cerrado_en`. Siempre va ligada a una moto.
 5. Geocerca circular exige centro y radio; poligonal exige polígono.
 6. Regla de mantenimiento: al menos `intervalo_km` o `intervalo_dias`; hay una general por tipo de servicio y una más específica por tipo de vehículo que la sustituye.
 7. Cédula del conductor: 10 dígitos, única por organización.
 8. Lat/lon dentro de rango; galones > 0; km ≥ 0.
+9. La placa es única en todo el sistema (es de la moto, no de la cooperativa).
+10. La cooperativa de una moto solo cambia con `flota.trasladar_vehiculo()`. Los hechos ya registrados conservan la organización de su fecha.
+11. Un hecho nuevo (orden, lectura, novedad, mantenimiento, asignación, evento…) debe caer dentro de un período en que su organización tenía la moto.
+12. Los eventos de la moto no se editan ni se borran.
 
 ## 4. Nota
-La migración `004_flota.sql` actual es una versión simple (otro modelo, estados distintos). Este documento describe la v3.1 del DDL completo.
+La migración `004_flota.sql` es una versión simple antigua (otro modelo, estados distintos). Este documento describe la v3.3 del DDL completo; las bases creadas con 3.2 se actualizan con `db/migrations/012_flota_traslados.sql`.

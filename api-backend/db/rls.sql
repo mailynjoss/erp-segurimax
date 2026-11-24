@@ -110,6 +110,7 @@ BEGIN
     'flota.asignacion_vehiculo', 'flota.geocerca', 'flota.alerta_rastreo', 'flota.viaje',
     'flota.llenado_combustible', 'flota.regla_mantenimiento', 'flota.mantenimiento_ejecutado',
     'flota.odometro', 'flota.novedad', 'flota.modelo_lubricante',
+    'flota.agencia', 'flota.vehiculo_evento',
     'incidentes.incidente', 'incidentes.siniestro'
   ] LOOP
     EXECUTE format($p$
@@ -119,6 +120,35 @@ BEGIN
     $p$, t);
   END LOOP;
 END $$;
+
+-- 5.a.1 Traslado entre cooperativas (3.3).
+--   vehiculo_org y vehiculo_propiedad: la cooperativa lee lo suyo; escribe solo la
+--   plataforma (en la práctica, flota.trasladar_vehiculo y el trigger de la moto nueva).
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['flota.vehiculo_org', 'flota.vehiculo_propiedad'] LOOP
+    EXECUTE format($p$
+      CREATE POLICY lectura_propia ON %s FOR SELECT
+        USING (org_id = (SELECT app.org_actual()) OR (SELECT app.es_plataforma()))
+    $p$, t);
+    EXECUTE format($p$
+      CREATE POLICY escritura_plataforma ON %s FOR ALL
+        USING ((SELECT app.es_plataforma())) WITH CHECK ((SELECT app.es_plataforma()))
+    $p$, t);
+  END LOOP;
+END $$;
+-- El trámite lo ven las dos partes; lo escribe solo la plataforma.
+CREATE POLICY lectura_partes ON flota.traslado_vehiculo FOR SELECT
+  USING (org_origen_id = (SELECT app.org_actual()) OR org_destino_id = (SELECT app.org_actual()) OR (SELECT app.es_plataforma()));
+CREATE POLICY escritura_plataforma ON flota.traslado_vehiculo FOR ALL
+  USING ((SELECT app.es_plataforma())) WITH CHECK ((SELECT app.es_plataforma()));
+-- La cooperativa que tuvo la moto sigue viendo su ficha, solo lectura (escribir sigue
+-- exigiendo aislamiento_org: ser la dueña actual).
+CREATE POLICY lectura_historica ON flota.vehiculo FOR SELECT
+  USING (EXISTS (SELECT 1 FROM flota.vehiculo_org vo
+                 WHERE vo.vehiculo_id = vehiculo.vehiculo_id AND vo.org_id = (SELECT app.org_actual())));
+GRANT EXECUTE ON FUNCTION flota.trasladar_vehiculo(bigint, bigint, date, text) TO serlogin_app;
 
 -- 5.b Las réplicas de central y lo que SERLOGIN le cobra: la cooperativa lo LEE,
 --     solo la plataforma lo ESCRIBE. Si una cooperativa pudiera editar su réplica
