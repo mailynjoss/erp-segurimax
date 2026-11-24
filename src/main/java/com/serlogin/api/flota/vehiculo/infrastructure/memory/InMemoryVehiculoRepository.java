@@ -3,6 +3,8 @@ package com.serlogin.api.flota.vehiculo.infrastructure.memory;
 import com.serlogin.api.flota.shared.application.Contexto;
 import com.serlogin.api.flota.vehiculo.application.out.VehiculoRepositoryPort;
 import com.serlogin.api.flota.vehiculo.domain.Vehiculo;
+import com.serlogin.api.flota.vehiculo.domain.exceptions.VehiculoConflictException;
+import com.serlogin.api.flota.vehiculo.domain.exceptions.VehiculoNotFoundException;
 
 import java.util.Comparator;
 import java.util.List;
@@ -22,10 +24,23 @@ public class InMemoryVehiculoRepository implements VehiculoRepositoryPort {
     private final AtomicLong secuencia = new AtomicLong(0);
 
     @Override
-    public synchronized Vehiculo save(Vehiculo vehiculo) {
-        Vehiculo guardado = vehiculo.getVehiculoId() == null ? vehiculo.conId(secuencia.incrementAndGet()) : vehiculo;
-        almacen.put(guardado.getVehiculoId(), guardado);
-        return guardado;
+    public synchronized Vehiculo save(Contexto contexto, Vehiculo vehiculo) {
+        if (vehiculo.getVehiculoId() == null) {
+            boolean placaEnUso = almacen.values().stream()
+                    .anyMatch(v -> !v.estaDeBaja() && v.getPlaca().equals(vehiculo.getPlaca()));
+            if (placaEnUso) {
+                throw VehiculoConflictException.placaAlreadyRegistered(vehiculo.getPlaca());
+            }
+            Vehiculo nuevo = vehiculo.conId(secuencia.incrementAndGet());
+            almacen.put(nuevo.getVehiculoId(), nuevo);
+            return nuevo;
+        }
+        Vehiculo existente = almacen.get(vehiculo.getVehiculoId());
+        if (existente == null || !contexto.puedeVer(existente.getOrgId())) {
+            throw VehiculoNotFoundException.byId(vehiculo.getVehiculoId());
+        }
+        almacen.put(vehiculo.getVehiculoId(), vehiculo);
+        return vehiculo;
     }
 
     @Override
@@ -40,10 +55,5 @@ public class InMemoryVehiculoRepository implements VehiculoRepositoryPort {
                 .filter(v -> incluirBajas || !v.estaDeBaja())
                 .sorted(Comparator.comparing(Vehiculo::getVehiculoId))
                 .toList();
-    }
-
-    @Override
-    public synchronized boolean existsActivoByPlaca(String placa) {
-        return almacen.values().stream().anyMatch(v -> !v.estaDeBaja() && v.getPlaca().equals(placa));
     }
 }

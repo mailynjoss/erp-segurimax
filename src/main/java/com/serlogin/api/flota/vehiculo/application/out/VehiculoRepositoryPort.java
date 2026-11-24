@@ -8,18 +8,18 @@ import java.util.Optional;
 
 public interface VehiculoRepositoryPort {
 
-    /** Inserta si el vehículo no tiene id; actualiza si lo tiene. Devuelve el vehículo guardado, con su id. */
-    Vehiculo save(Vehiculo vehiculo);
+    /**
+     * Inserta si el vehículo no tiene id; actualiza si lo tiene. Devuelve el vehículo guardado, con su id.
+     * Lanza VehiculoConflictException si la placa ya está en un vehículo activo de CUALQUIER cooperativa:
+     * la placa es única en todo el sistema y la autoridad es el índice único de la base (una cooperativa
+     * no ve los vehículos de otra, así que no basta con preguntar antes).
+     * Lanza VehiculoNotFoundException si se actualiza un vehículo que el contexto no ve.
+     */
+    Vehiculo save(Contexto contexto, Vehiculo vehiculo);
 
     /** Vacío si no existe o si es de otra cooperativa (no se distingue). */
     Optional<Vehiculo> findById(Contexto contexto, long vehiculoId);
 
     /** Los vehículos que el contexto puede ver, por id. Sin las bajas, salvo que se pidan. */
     List<Vehiculo> findAll(Contexto contexto, boolean incluirBajas);
-
-    /**
-     * ¿Hay un vehículo activo con esa placa en CUALQUIER cooperativa? La placa es única en todo el
-     * sistema. Es una ayuda para dar un mensaje claro; la autoridad es el índice único de la base.
-     */
-    boolean existsActivoByPlaca(String placa);
 }

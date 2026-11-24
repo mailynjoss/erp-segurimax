@@ -13,4 +13,9 @@ public class VehiculoConflictException extends ConflictException {
     public static VehiculoConflictException placaAlreadyRegistered(String placa) {
         return new VehiculoConflictException("La placa " + placa + " ya está registrada");
     }
+
+    // Una regla de los triggers de la base rechazó el cambio (p. ej. dar de baja con una asignación vigente).
+    public static VehiculoConflictException reglaDeLaBase(String mensaje) {
+        return new VehiculoConflictException(mensaje);
+    }
 }

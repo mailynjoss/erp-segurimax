@@ -9,7 +9,6 @@ import com.serlogin.api.flota.vehiculo.application.in.ManageVehiculoUseCase;
 import com.serlogin.api.flota.vehiculo.application.in.command.RegisterVehiculoCommand;
 import com.serlogin.api.flota.vehiculo.application.out.VehiculoRepositoryPort;
 import com.serlogin.api.flota.vehiculo.domain.Vehiculo;
-import com.serlogin.api.flota.vehiculo.domain.exceptions.VehiculoConflictException;
 import com.serlogin.api.flota.vehiculo.domain.exceptions.VehiculoInvalidException;
 import com.serlogin.api.flota.vehiculo.domain.exceptions.VehiculoNotFoundException;
 
@@ -42,11 +41,8 @@ public class VehiculoService implements ManageVehiculoUseCase {
                 new Vehiculo.Ficha(c.numeroUnidad(), c.color(), c.marca(), c.modelo(),
                         c.anio(), c.chasis(), c.motor(), c.cilindraje()));
 
-        // Con la placa ya normalizada que sale de registrar.
-        if (vehiculos.existsActivoByPlaca(nuevo.getPlaca())) {
-            throw VehiculoConflictException.placaAlreadyRegistered(nuevo.getPlaca());
-        }
-        return vehiculos.save(nuevo);
+        // La placa repetida (en cualquier cooperativa) la rechaza el repositorio al guardar.
+        return vehiculos.save(c.contexto(), nuevo);
     }
 
     @Override
@@ -62,17 +58,17 @@ public class VehiculoService implements ManageVehiculoUseCase {
 
     @Override
     public Vehiculo updateKm(Contexto contexto, long vehiculoId, int nuevoKm) {
-        return vehiculos.save(getById(contexto, vehiculoId).actualizarKm(nuevoKm));
+        return vehiculos.save(contexto, getById(contexto, vehiculoId).actualizarKm(nuevoKm));
     }
 
     @Override
     public Vehiculo changeEstado(Contexto contexto, long vehiculoId, EstadoVehiculo nuevo) {
-        return vehiculos.save(getById(contexto, vehiculoId).cambiarEstado(nuevo));
+        return vehiculos.save(contexto, getById(contexto, vehiculoId).cambiarEstado(nuevo));
     }
 
     @Override
     public Vehiculo darDeBaja(Contexto contexto, long vehiculoId) {
         // Que no tenga asignación ni orden abierta lo exige la base (triggers); el adaptador traduce el rechazo.
-        return vehiculos.save(getById(contexto, vehiculoId).darDeBaja(Instant.now(reloj)));
+        return vehiculos.save(contexto, getById(contexto, vehiculoId).darDeBaja(Instant.now(reloj)));
     }
 }
