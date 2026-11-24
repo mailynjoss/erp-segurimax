@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 
 class CategoriaVehiculoTest {
 
-    // Valores que acepta el CHECK de flota.tipo_vehiculo.categoria (db/02_flota.sql).
+    // Valores que acepta el CHECK de flota.tipo_vehiculo.categoria (db/00_ddl_oficial.sql).
     private static final List<String> VALORES_DEL_DDL =
         List.of("moto", "auto", "camioneta", "camion", "bus", "otro");
 

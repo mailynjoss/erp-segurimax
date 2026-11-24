@@ -55,7 +55,7 @@ done
 
 # ── 3. contrato con el DDL: cada enum de Java contra su CHECK ─────────
 titulo "3. Contrato con el DDL (los enums de Java deben tener los mismos valores que la base)"
-DDL="db/02_flota.sql"
+DDL="db/00_ddl_oficial.sql"
 
 # Valores permitidos por un CHECK del DDL: ddl_valores <tabla> <nombre_del_constraint>
 # Se toma la tabla completa en una línea y se lee el CHECK hasta que cierra su paréntesis,
@@ -126,16 +126,20 @@ if git rev-parse --git-dir >/dev/null 2>&1; then
   fi
   sens="$(git ls-files | grep -iE '(^|/)\.env($|\.)|\.csv$|\.xlsx$|\.dump$|credencial|secret' | grep -v '\.env\.example' || true)"
   [ -z "$sens" ] && ok "no hay .env, CSV, Excel ni credenciales versionados" || { falla "archivos sensibles versionados:"; printf '%s\n' "$sens" | sed 's/^/           /'; }
-  # modificado = cambios sin commitear, o cambios ya commiteados en esta rama respecto a su base
+  # El DDL oficial solo lo cambia el responsable, en una rama chore/esquema-*. Falla si hay cambios sin
+  # commitear, o commits de esta rama sobre el DDL que no vengan de una rama chore/esquema-*.
+  DDLS="db/00_ddl_oficial.sql db/01_rls_oficial.sql"
   ddl_tocado=0
-  git diff --quiet HEAD -- db/02_flota.sql 2>/dev/null || ddl_tocado=1
+  git diff --quiet HEAD -- $DDLS 2>/dev/null || ddl_tocado=1
   if [ -n "$base" ]; then
-    git diff --quiet "$base" HEAD -- db/02_flota.sql 2>/dev/null || ddl_tocado=1
+    for c in $(git log "$base"..HEAD --format=%H -- $DDLS); do
+      git branch -a --contains "$c" 2>/dev/null | grep -q 'chore/esquema-' || ddl_tocado=1
+    done
   fi
   if [ "$ddl_tocado" -eq 1 ]; then
-    falla "db/02_flota.sql fue modificado (es copia del DDL oficial; no se toca)"
+    falla "el DDL oficial (db/00_ddl_oficial.sql, db/01_rls_oficial.sql) fue modificado fuera de una rama chore/esquema-*"
   else
-    ok "db/02_flota.sql intacto"
+    ok "el DDL oficial es el de una rama chore/esquema-* (no lo tocó esta rama)"
   fi
 fi
 

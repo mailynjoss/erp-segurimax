@@ -11,7 +11,7 @@ Validación: `./scripts/validar.sh` (ver §6).
 - Lo usan `flota.vehiculo.tipo_vehiculo_id` (obligatorio) y `flota.regla_mantenimiento.tipo_vehiculo_id` (opcional: una regla por tipo sustituye a la general).
 - Por eso **desactivar** un tipo no es un detalle: ver decisión D1.
 
-## 2. Contrato (no se modifica: `db/02_flota.sql`)
+## 2. Contrato (no se modifica: `db/00_ddl_oficial.sql`)
 
 | Columna | Tipo | Restricción |
 |---|---|---|
@@ -21,7 +21,7 @@ Validación: `./scripts/validar.sh` (ver §6).
 | `categoria` | text | obligatoria; solo `moto`, `auto`, `camioneta`, `camion`, `bus`, `otro` |
 | `activo` | boolean | por defecto `true` |
 
-Datos de ejemplo (`db/03_seed_sintetico.sql`): `MOTO`, `AUTO`, `CAMIONETA`. El código va en mayúsculas.
+Datos de ejemplo: el propio DDL siembra `moto`, `auto`, `camioneta`, `camion` y `bus`. El código va en minúsculas, como en el catálogo oficial.
 
 Ojo: la categoría es `camion` **sin tilde**.
 
@@ -54,7 +54,7 @@ Una regla no está lista hasta que tiene su prueba. Nombres sugeridos, en el est
 | # | Regla | Prueba |
 |---|---|---|
 | R1 | El código es obligatorio (no nulo, no vacío, no solo espacios) | `crear_sin_codigo_lanza_error`, `crear_con_codigo_en_blanco_lanza_error` |
-| R2 | El código se normaliza: sin espacios en los extremos y en mayúsculas | `crear_normaliza_codigo_a_mayusculas` |
+| R2 | El código se normaliza: sin espacios en los extremos y en minúsculas (como el catálogo oficial) | `crear_normaliza_codigo_a_minusculas_sin_espacios` |
 | R3 | El nombre es obligatorio | `crear_sin_nombre_lanza_error` |
 | R4 | La categoría es obligatoria | `crear_sin_categoria_lanza_error` |
 | R5 | La categoría solo puede ser una de las 6 del DDL; se puede obtener desde texto sin distinguir mayúsculas (`"Moto"` → `MOTO`) y un valor desconocido falla | `categoria_desde_texto_valido`, `categoria_desde_texto_desconocido_lanza_error` |
@@ -91,7 +91,7 @@ Revisa cinco cosas:
 | 2. Arquitectura | `domain` y `application` no importan Spring, JDBC ni `infrastructure` |
 | 3. Contrato con el DDL | `CategoriaVehiculo` tiene **exactamente** las categorías del `CHECK` de `tipo_vehiculo` |
 | 4. Pruebas | existe `TipoVehiculoTest` con 8 pruebas o más |
-| 5. Higiene | sin coautor en los commits, sin `.env`/CSV/Excel versionados, `db/02_flota.sql` intacto |
+| 5. Higiene | sin coautor en los commits, sin `.env`/CSV/Excel versionados, `db/00_ddl_oficial.sql` intacto |
 
 Resultado: `FALLA` (exit 1) = no integrar; `PENDIENTE` = falta construir algo; todo `OK` = listo.
 

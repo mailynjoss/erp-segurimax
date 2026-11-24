@@ -37,7 +37,8 @@ public class TipoVehiculo {
         }
 
         this.tipoVehiculoId = tipoVehiculoId;
-        this.codigo = codigo.trim().toUpperCase();
+        // El catálogo oficial guarda los códigos en minúscula ('moto', 'auto'…): es el contrato con la base.
+        this.codigo = codigo.trim().toLowerCase();
         this.nombre = nombre.trim();
         this.categoria = categoria;
         this.activo = activo;
