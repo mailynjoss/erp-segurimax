@@ -1,69 +1,59 @@
-package com.serlogin.api.flota.vehiculo.infrastructure.persistence.jdbc;
+package com.serlogin.api.flota.vehiculo.infrastructure.persistence.jpa;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.serlogin.api.flota.shared.BaseLocalDisponible;
 import com.serlogin.api.flota.shared.application.Contexto;
 import com.serlogin.api.flota.shared.domain.catalog.vehiculo.EstadoVehiculo;
-import com.serlogin.api.flota.shared.infrastructure.jdbc.ContextoJdbc;
 import com.serlogin.api.flota.vehiculo.domain.Vehiculo;
 import com.serlogin.api.flota.vehiculo.domain.exceptions.VehiculoConflictException;
 import com.serlogin.api.flota.vehiculo.domain.exceptions.VehiculoNotFoundException;
-import com.serlogin.api.flota.vehiculo.infrastructure.persistence.jdbc.repository.VehiculoJdbcRepository;
-import java.sql.Connection;
 import java.time.Instant;
 import java.util.UUID;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Contra la base local de docker compose (rol serlogin_app, con seguridad por fila y la semilla sintética:
- * cooperativas 1 y 2, SERLOGIN 3). Si la base no está disponible, las pruebas se omiten. Cada prueba usa
- * placas únicas; la base local es sintética y se reinicia con "docker compose down -v".
- * Otra base: variables DB_URL, DB_USER y DB_PASSWORD.
+ * cooperativas 1 y 2, SERLOGIN 3). Levanta el contexto de Spring Boot sin servidor web. Si la base no está
+ * disponible, las pruebas se omiten. Cada prueba usa placas únicas; la base local es sintética y se reinicia con
+ * "docker compose down -v". Otra base: variables DB_URL, DB_USER y DB_PASSWORD.
  */
-class VehiculoJdbcAdapterTest {
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@ExtendWith(BaseLocalDisponible.class)
+class VehiculoJpaAdapterTest {
 
     private static final Contexto COOP_1 = Contexto.cooperativa(1L);
     private static final Contexto COOP_2 = Contexto.cooperativa(2L);
     private static final Contexto SERLOGIN = Contexto.plataforma(3L);
 
-    private static VehiculoJdbcAdapter adapter;
-    private static JdbcTemplate jdbc;
-    private static TransactionTemplate transaccion;
-    private static long tipoMoto;
+    @Autowired
+    private VehiculoJpaAdapter adapter;
 
-    @BeforeAll
-    static void conectar() {
-        String url = System.getenv().getOrDefault("DB_URL", "jdbc:postgresql://127.0.0.1:5434/flota_dev");
-        DriverManagerDataSource datos = new DriverManagerDataSource(url,
-                System.getenv().getOrDefault("DB_USER", "serlogin_app"),
-                System.getenv().getOrDefault("DB_PASSWORD", "serlogin_app_local"));
-        try (Connection c = datos.getConnection()) {
-            assumeTrue(c.isValid(2), "La base local no responde");
-        } catch (Exception e) {
-            assumeTrue(false, "Base local no disponible (docker compose up -d): " + e.getMessage());
-        }
-        jdbc = new JdbcTemplate(datos);
-        transaccion = new TransactionTemplate(new DataSourceTransactionManager(datos));
-        adapter = new VehiculoJdbcAdapter(new VehiculoJdbcRepository(jdbc, transaccion));
-        tipoMoto = jdbc.queryForObject("SELECT tipo_vehiculo_id FROM flota.tipo_vehiculo WHERE codigo = 'moto'", Long.class);
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private TransactionTemplate transaccion;
+
+    private long tipoMoto() {
+        return jdbc.queryForObject("SELECT tipo_vehiculo_id FROM flota.tipo_vehiculo WHERE codigo = 'moto'", Long.class);
     }
 
     private static String placaNueva() {
         return "T" + UUID.randomUUID().toString().replace("-", "").substring(0, 7).toUpperCase();
     }
 
-    private static Vehiculo nuevo(Contexto contexto, String placa) {
-        return Vehiculo.registrar(contexto.orgId(), tipoMoto, placa,
+    private Vehiculo nuevo(Contexto contexto, String placa) {
+        return Vehiculo.registrar(contexto.orgId(), tipoMoto(), placa,
                 new Vehiculo.Ficha(77, "AZUL", "MarcaX", "XTZ 125", 2022, null, null, 125));
     }
 
@@ -89,7 +79,7 @@ class VehiculoJdbcAdapterTest {
 
         // Sin declarar la cooperativa la base no devuelve nada (seguridad por fila): se declara en la misma transacción.
         Integer periodos = transaccion.execute(estado -> {
-            ContextoJdbc.declarar(jdbc, COOP_1);
+            jdbc.queryForList("SELECT set_config('app.org_id', '1', true)");
             return jdbc.queryForObject(
                     "SELECT count(*) FROM flota.vehiculo_propiedad WHERE vehiculo_id = ? AND org_id = 1 AND hasta IS NULL",
                     Integer.class, id);
@@ -168,7 +158,7 @@ class VehiculoJdbcAdapterTest {
     void la_base_rechaza_bajar_el_km_aunque_el_dominio_no_lo_impida() {
         Vehiculo guardado = adapter.save(COOP_1, nuevo(COOP_1, placaNueva()));
         adapter.save(COOP_1, guardado.actualizarKm(2000));
-        Vehiculo conKmMenor = Vehiculo.rehydrate(guardado.getVehiculoId(), 1L, tipoMoto, guardado.getPlaca(),
+        Vehiculo conKmMenor = Vehiculo.rehydrate(guardado.getVehiculoId(), 1L, tipoMoto(), guardado.getPlaca(),
                 guardado.getFicha(), 100, EstadoVehiculo.OPERATIVO, null);
 
         VehiculoConflictException e = assertThrows(VehiculoConflictException.class,
@@ -178,7 +168,7 @@ class VehiculoJdbcAdapterTest {
     }
 
     @Test
-    void dar_de_baja_guarda_la_fecha_y_el_vehiculo_ya_no_admite_cambios() {
+    void dar_de_baja_guarda_la_fecha_y_el_vehiculo_ya_no_aparece_en_la_lista_normal() {
         Vehiculo guardado = adapter.save(COOP_1, nuevo(COOP_1, placaNueva()));
         Vehiculo baja = adapter.save(COOP_1, guardado.darDeBaja(Instant.parse("2026-11-24T12:00:00Z")));
 

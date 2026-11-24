@@ -17,7 +17,7 @@ La API se conecta con el rol **`serlogin_app`** (sin superusuario, con RLS): `po
 Cada transacción declara su cooperativa con `app.org_id`; sin eso no se ve ninguna fila.
 
 ## Tecnología
-Java 17 · Spring Boot 4.1.1 · Maven · JDBC + PostgreSQL (igual que el backend del ERP).
+Java 17 · Spring Boot 4.1.1 · Maven · JPA (Spring Data + Hibernate) + PostgreSQL, igual que el proyecto Kumbria. Hibernate no toca el esquema: lo da `db/`.
 
 ## Compilar y ejecutar
 ```bash
@@ -32,7 +32,7 @@ La conexión se puede cambiar con `DB_URL`, `DB_USER` y `DB_PASSWORD`.
 ./scripts/validar.sh               # pruebas + arquitectura + contrato con el DDL + higiene
 ./scripts/validar.sh --sin-tests   # solo las revisiones rápidas
 ```
-Falla (exit 1) si `domain`/`application` importan Spring o JDBC, si el enum de categorías no coincide con el DDL, si faltan pruebas o si hay archivos sensibles. Guía de un dominio concreto: [docs/GUIA_TIPO_VEHICULO.md](docs/GUIA_TIPO_VEHICULO.md).
+Falla (exit 1) si `domain`/`application` importan Spring, JPA o JDBC, si el enum de categorías no coincide con el DDL, si faltan pruebas o si hay archivos sensibles. Guía de un dominio concreto: [docs/GUIA_TIPO_VEHICULO.md](docs/GUIA_TIPO_VEHICULO.md).
 
 ## Estructura (la misma del proyecto Kumbria / ku-catastro-backend)
 ```
@@ -42,12 +42,12 @@ src/main/java/com/serlogin/api/flota/
     domain/                  entidades y reglas (sin dependencias externas) · exceptions/
     infrastructure/
       config/                <X>BeanConfig
-      persistence/jdbc/      <X>JdbcAdapter · entity/ · repository/ (Postgres)
+      persistence/jpa/       <X>JpaAdapter · entity/ · repository/ (Postgres)
       web/                   <X>Controller · dto/ (<X>Request, <X>Response)
   shared/                    Contexto, catálogos, excepciones, GlobalExceptionHandler, seguridad
 src/test/java/...            pruebas, y los InMemory<X>Repository que usan los casos de uso
 ```
-La API y la base de datos son infraestructura de cada dominio, no dominios aparte. Detalle y diferencias con Kumbria (JDBC en vez de JPA; cooperativa por autenticación, no por la ruta): `CLAUDE.md`.
+La API y la base de datos son infraestructura de cada dominio, no dominios aparte. Detalle y diferencia con Kumbria (la cooperativa sale de la autenticación, no de la ruta): `CLAUDE.md`.
 
 ## Probar la API en local
 Con la base arriba (`docker compose up -d`) y el perfil local, que identifica por cabeceras (solo desarrollo):
@@ -55,7 +55,7 @@ Con la base arriba (`docker compose up -d`) y el perfil local, que identifica po
 SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run
 curl -H "X-Org-Id: 1" http://127.0.0.1:8081/api/flota/vehiculo
 ```
-Sin ese perfil toda petición responde 401. Las pruebas del adaptador JDBC usan la misma base y se omiten si no está disponible.
+Sin ese perfil toda petición responde 401. Las pruebas del adaptador JPA levantan el contexto de Spring contra la misma base y se omiten si no está disponible.
 
 ## Flujo de ramas
 ```
