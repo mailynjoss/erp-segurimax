@@ -16,7 +16,7 @@ Este archivo lo lee Claude Code al iniciar. Aplica a quien programe aquí y a su
 Cada dominio vive en `src/main/java/com/serlogin/api/flota/<dominio>/` con tres capas:
 - `domain/`: entidades y reglas, sin dependencias externas (ni BD, ni HTTP, ni Spring). Sus errores van en `domain/exceptions/` (`<X>InvalidException`, `<X>NotFoundException`, `<X>ConflictException`).
 - `application/`: `in/` (caso de uso `Manage<X>UseCase` y `command/`), `out/` (puerto `<X>RepositoryPort`) y `<X>Service`.
-- `infrastructure/`: `config/` (`<X>BeanConfig`, arma el caso de uso), `persistence/jdbc/` (`<X>JdbcAdapter`, implementa el puerto) y `web/` (`<X>Controller` y `dto/` con `<X>Request` y `<X>Response`). El adaptador en memoria (`memory/`) va primero y es el de las pruebas.
+- `infrastructure/`: `config/` (`<X>BeanConfig`, arma el caso de uso), `persistence/jdbc/` (`<X>JdbcAdapter`, implementa el puerto, con `entity/` y `repository/`) y `web/` (`<X>Controller` y `dto/` con `<X>Request` y `<X>Response`). El repositorio en memoria que usan las pruebas de los casos de uso (`InMemory<X>Repository`) va en `src/test`, no en `src/main`.
 - `domain/` y `application/` nunca importan de `infrastructure/`.
 
 ```
@@ -25,15 +25,15 @@ Cada dominio vive en `src/main/java/com/serlogin/api/flota/<dominio>/` con tres 
   domain/       <X> · exceptions/
   infrastructure/
     config/                  <X>BeanConfig
-    persistence/jdbc/        <X>JdbcAdapter
-    memory/                  InMemory<X>Repository
+    persistence/jdbc/        <X>JdbcAdapter · entity/ <X>JdbcEntity · repository/ <X>JdbcRepository
     web/                     <X>Controller · dto/ (<X>Request, <X>Response con fromDomain)
+src/test/.../infrastructure/memory/   InMemory<X>Repository (solo para pruebas)
 shared/
   application/               Contexto (cooperativa, plataforma, usuario)
   domain/                    catalog/ · exceptions/
   infrastructure/            web/GlobalExceptionHandler · security/ · jdbc/ · config/
 ```
-Diferencias a propósito con Kumbria: **JDBC** (no JPA: sin `entity/` ni `repository/`), y la **cooperativa sale de la autenticación**, no de la ruta (en Kumbria el `tenantId` viaja en la URL).
+Equivalencias con Kumbria (`persistence.jpa` → `persistence.jdbc`): `<X>JpaAdapter` → `<X>JdbcAdapter` (convierte dominio ↔ fila y traduce errores), `entity/<X>JpaEntity` → `entity/<X>JdbcEntity` (un `record` con las columnas) y `repository/<X>JpaRepository` → `repository/<X>JdbcRepository` (el SQL con `JdbcTemplate`). Diferencia a propósito: la **cooperativa sale de la autenticación**, no de la ruta (en Kumbria el `tenantId` viaja en la URL).
 
 ## Cooperativas (tenant) y seguridad por fila
 - La cooperativa es la organización: cada tabla operativa lleva `org_id` y la base aplica RLS.

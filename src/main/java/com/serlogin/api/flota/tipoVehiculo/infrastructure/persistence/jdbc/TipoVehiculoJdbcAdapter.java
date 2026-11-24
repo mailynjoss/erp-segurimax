@@ -3,28 +3,24 @@ package com.serlogin.api.flota.tipoVehiculo.infrastructure.persistence.jdbc;
 import com.serlogin.api.flota.shared.domain.catalog.vehiculo.CategoriaVehiculo;
 import com.serlogin.api.flota.tipoVehiculo.application.out.TipoVehiculoRepositoryPort;
 import com.serlogin.api.flota.tipoVehiculo.domain.TipoVehiculo;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.serlogin.api.flota.tipoVehiculo.infrastructure.persistence.jdbc.entity.TipoVehiculoJdbcEntity;
+import com.serlogin.api.flota.tipoVehiculo.infrastructure.persistence.jdbc.repository.TipoVehiculoJdbcRepository;
 import org.springframework.stereotype.Component;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
 
 /**
- * Lectura del catálogo global flota.tipo_vehiculo (sin organización; todas las cooperativas lo leen).
- * Escribirlo es de SERLOGIN (política de la base) y el puerto aún no recibe el contexto de plataforma:
- * por ahora el catálogo lo siembra el DDL.
+ * Implementa el puerto del catálogo de tipos con JDBC (equivale al JpaAdapter de Kumbria). Por ahora solo
+ * lee: escribir el catálogo es de SERLOGIN y el puerto aún no recibe el contexto de plataforma.
  */
 @Component
 public class TipoVehiculoJdbcAdapter implements TipoVehiculoRepositoryPort {
 
-    private static final String COLUMNAS = "tipo_vehiculo_id, codigo, nombre, categoria, activo";
+    private final TipoVehiculoJdbcRepository repository;
 
-    private final JdbcTemplate jdbc;
-
-    public TipoVehiculoJdbcAdapter(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public TipoVehiculoJdbcAdapter(TipoVehiculoJdbcRepository repository) {
+        this.repository = repository;
     }
 
     @Override
@@ -33,30 +29,26 @@ public class TipoVehiculoJdbcAdapter implements TipoVehiculoRepositoryPort {
                 "El catálogo de tipos de vehículo lo administra SERLOGIN; falta el contexto de plataforma en el puerto");
     }
 
+    // Busca el tipo por id y lo convierte a dominio.
     @Override
     public Optional<TipoVehiculo> findById(Long id) {
-        return jdbc.query("SELECT " + COLUMNAS + " FROM flota.tipo_vehiculo WHERE tipo_vehiculo_id = ?",
-                this::mapear, id).stream().findFirst();
+        return repository.findById(id).map(this::toDomain);
     }
 
+    // Lista todos los tipos y los convierte a dominio.
     @Override
     public List<TipoVehiculo> findAll() {
-        return jdbc.query("SELECT " + COLUMNAS + " FROM flota.tipo_vehiculo ORDER BY tipo_vehiculo_id", this::mapear);
+        return repository.findAll().stream().map(this::toDomain).toList();
     }
 
+    // Verifica si ya existe un tipo con ese código.
     @Override
     public boolean existsByCodigo(String codigo) {
-        Boolean existe = jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM flota.tipo_vehiculo WHERE codigo = ?)", Boolean.class, codigo);
-        return Boolean.TRUE.equals(existe);
+        return repository.existsByCodigo(codigo);
     }
 
-    private TipoVehiculo mapear(ResultSet rs, int fila) throws SQLException {
-        return TipoVehiculo.rehydrate(
-                rs.getLong("tipo_vehiculo_id"),
-                rs.getString("codigo"),
-                rs.getString("nombre"),
-                CategoriaVehiculo.desde(rs.getString("categoria")),
-                rs.getBoolean("activo"));
+    private TipoVehiculo toDomain(TipoVehiculoJdbcEntity e) {
+        return TipoVehiculo.rehydrate(e.tipoVehiculoId(), e.codigo(), e.nombre(),
+                CategoriaVehiculo.desde(e.categoria()), e.activo());
     }
 }

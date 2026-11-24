@@ -42,10 +42,10 @@ src/main/java/com/serlogin/api/flota/
     domain/                  entidades y reglas (sin dependencias externas) · exceptions/
     infrastructure/
       config/                <X>BeanConfig
-      persistence/jdbc/      <X>JdbcAdapter (Postgres)
-      memory/                repositorio en memoria (el de las pruebas)
+      persistence/jdbc/      <X>JdbcAdapter · entity/ · repository/ (Postgres)
       web/                   <X>Controller · dto/ (<X>Request, <X>Response)
   shared/                    Contexto, catálogos, excepciones, GlobalExceptionHandler, seguridad
+src/test/java/...            pruebas, y los InMemory<X>Repository que usan los casos de uso
 ```
 La API y la base de datos son infraestructura de cada dominio, no dominios aparte. Detalle y diferencias con Kumbria (JDBC en vez de JPA; cooperativa por autenticación, no por la ruta): `CLAUDE.md`.
 

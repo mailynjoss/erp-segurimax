@@ -13,6 +13,7 @@ import com.serlogin.api.flota.shared.infrastructure.jdbc.ContextoJdbc;
 import com.serlogin.api.flota.vehiculo.domain.Vehiculo;
 import com.serlogin.api.flota.vehiculo.domain.exceptions.VehiculoConflictException;
 import com.serlogin.api.flota.vehiculo.domain.exceptions.VehiculoNotFoundException;
+import com.serlogin.api.flota.vehiculo.infrastructure.persistence.jdbc.repository.VehiculoJdbcRepository;
 import java.sql.Connection;
 import java.time.Instant;
 import java.util.UUID;
@@ -53,7 +54,7 @@ class VehiculoJdbcAdapterTest {
         }
         jdbc = new JdbcTemplate(datos);
         transaccion = new TransactionTemplate(new DataSourceTransactionManager(datos));
-        adapter = new VehiculoJdbcAdapter(jdbc, transaccion);
+        adapter = new VehiculoJdbcAdapter(new VehiculoJdbcRepository(jdbc, transaccion));
         tipoMoto = jdbc.queryForObject("SELECT tipo_vehiculo_id FROM flota.tipo_vehiculo WHERE codigo = 'moto'", Long.class);
     }
 
