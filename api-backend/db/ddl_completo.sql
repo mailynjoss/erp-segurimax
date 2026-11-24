@@ -16,8 +16,11 @@
 --     flota.vehiculo_propiedad (períodos), flota.traslado_vehiculo y flota.trasladar_vehiculo().
 --     Las FK compuestas (org_id, vehiculo_id) apuntan a vehiculo_org, no a vehiculo: trasladar
 --     no reescribe la historia. Trigger en_propiedad: un hecho nuevo debe caer en un período
---     de esa organización. Vista flota.v_historial_tecnico_vehiculo.
---     Migración para bases ya creadas: db/migrations/012_flota_traslados.sql
+--     de esa organización, y en un período cerrado solo escribe SERLOGIN. Vistas
+--     flota.v_historial_tecnico_vehiculo (con las novedades abiertas) y flota.v_vehiculo_anterior;
+--     el aceite y las llantas se calculan con la historia completa de la moto.
+--     Migraciones para bases ya creadas: db/migrations/012_flota_traslados.sql y
+--     013_flota_traslados_correcciones.sql
 -- Cambios 3.1 -> 3.2 (órdenes de trabajo como dominio propio):
 --   * Esquema nuevo `ordenes`: orden_trabajo y ot_detalle salen de `inventario`.
 --     Mismas columnas, restricciones y triggers; solo cambia el esquema. Las FK a flota
@@ -2437,6 +2440,27 @@ CREATE TABLE flota.modelo_lubricante (
     CONSTRAINT uq_modelo_lubricante UNIQUE (org_id, modelo)
 );
 
+-- Fuentes de las dos vistas siguientes: leen la historia COMPLETA de la moto (también la de
+-- cooperativas anteriores) y filtran ellas mismas por la dueña actual. Corren con los permisos
+-- de su dueño (sin RLS): su dueño debe ser superusuario o BYPASSRLS.
+CREATE VIEW flota.v_cambio_aceite_moto WITH (security_barrier = true) AS
+SELECT me.vehiculo_id, me.mant_id, me.km_ejecucion, me.fecha
+FROM flota.mantenimiento_ejecutado me
+JOIN flota.regla_mantenimiento rm ON rm.regla_id = me.regla_id
+JOIN flota.tipo_servicio ts ON ts.tipo_servicio_id = rm.tipo_servicio_id
+JOIN flota.vehiculo v ON v.vehiculo_id = me.vehiculo_id
+WHERE ts.nombre ILIKE '%aceite%' AND (v.org_id = (SELECT app.org_actual()) OR (SELECT app.es_plataforma()));
+
+CREATE VIEW flota.v_medicion_llanta_moto WITH (security_barrier = true) AS
+SELECT ot.vehiculo_id, ot.org_id, date_trunc('day', ot.fecha_cierre)::date AS fecha,
+       ot.km_cierre AS km, ot.mm_llanta_del, ot.mm_llanta_tra
+FROM ordenes.orden_trabajo ot
+JOIN flota.vehiculo v ON v.vehiculo_id = ot.vehiculo_id
+WHERE ot.estado = 'cerrada'
+  AND (ot.mm_llanta_del IS NOT NULL OR ot.mm_llanta_tra IS NOT NULL)
+  AND ot.km_cierre IS NOT NULL
+  AND (v.org_id = (SELECT app.org_actual()) OR (SELECT app.es_plataforma()));
+
 -- Estado del aceite por vehículo: km y días restantes, texto corto (RF-15/16).
 -- Lee ciclo_km, ciclo_dias y aviso_pct desde comun.parametro.
 CREATE VIEW flota.v_estado_aceite WITH (security_invoker = true) AS
@@ -2448,13 +2472,9 @@ WITH params AS (
     FROM comun.parametro WHERE clave IN ('ciclo_km','ciclo_dias','aviso_pct')
 ),
 ultimo_cambio AS (
-    SELECT DISTINCT ON (me.vehiculo_id)
-        me.vehiculo_id, me.km_ejecucion, me.fecha
-    FROM flota.mantenimiento_ejecutado me
-    JOIN flota.regla_mantenimiento rm USING (regla_id)
-    JOIN flota.tipo_servicio ts USING (tipo_servicio_id)
-    WHERE ts.nombre ILIKE '%aceite%'
-    ORDER BY me.vehiculo_id, me.fecha DESC, me.mant_id DESC
+    SELECT DISTINCT ON (vehiculo_id) vehiculo_id, km_ejecucion, fecha
+    FROM flota.v_cambio_aceite_moto
+    ORDER BY vehiculo_id, fecha DESC, mant_id DESC
 )
 SELECT
     v.vehiculo_id, v.placa, v.modelo, v.org_id, v.km_actuales,
@@ -2484,14 +2504,8 @@ WHERE v.deleted_at IS NULL;
 -- Compara pares consecutivos de mediciones para calcular mm por km.
 CREATE VIEW flota.v_tendencia_llantas WITH (security_invoker = true) AS
 WITH med AS (
-    SELECT ot.vehiculo_id, ot.org_id,
-           date_trunc('day', ot.fecha_cierre)::date AS fecha,
-           ot.km_cierre  AS km,
-           ot.mm_llanta_del, ot.mm_llanta_tra
-    FROM ordenes.orden_trabajo ot
-    WHERE ot.estado = 'cerrada'
-      AND (ot.mm_llanta_del IS NOT NULL OR ot.mm_llanta_tra IS NOT NULL)
-      AND ot.km_cierre IS NOT NULL
+    SELECT vehiculo_id, org_id, fecha, km, mm_llanta_del, mm_llanta_tra
+    FROM flota.v_medicion_llanta_moto
 ),
 pares AS (
     SELECT vehiculo_id, org_id, fecha, km, mm_llanta_del, mm_llanta_tra,
@@ -2781,10 +2795,11 @@ BEGIN
 END $$;
 
 -- Un hecho nuevo debe caer dentro de un período en que esa organización tenía la moto:
--- después del traslado, la cooperativa anterior ya no registra nada de ella.
+-- después del traslado, la cooperativa anterior ya no registra nada de ella. En un período
+-- ya cerrado solo escribe SERLOGIN (carga o corrección histórica).
 CREATE OR REPLACE FUNCTION flota.trg_en_propiedad()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-DECLARE v_fecha date;
+DECLARE v_fecha date; v_per record;
 BEGIN
     IF NEW.vehiculo_id IS NULL THEN RETURN NEW; END IF;
     -- IF separados y no un CASE: PL/pgSQL valida todos los campos de un CASE aunque la rama no se use
@@ -2806,12 +2821,17 @@ BEGIN
     IF v_fecha IS NULL THEN
         RAISE EXCEPTION 'trg_en_propiedad no conoce la fecha de la tabla %', TG_TABLE_NAME;
     END IF;
-    -- si la organización nunca tuvo la moto, se deja que la llave compuesta lo rechace con su nombre
-    IF NOT EXISTS (SELECT 1 FROM flota.vehiculo_propiedad p
-                   WHERE p.vehiculo_id = NEW.vehiculo_id AND p.org_id = NEW.org_id
-                     AND v_fecha >= p.desde AND (p.hasta IS NULL OR v_fecha < p.hasta))
-       AND EXISTS (SELECT 1 FROM flota.vehiculo_org vo WHERE vo.vehiculo_id = NEW.vehiculo_id AND vo.org_id = NEW.org_id) THEN
-        RAISE EXCEPTION 'La organización % no tenía el vehículo % el %', NEW.org_id, NEW.vehiculo_id, v_fecha;
+    SELECT p.hasta INTO v_per FROM flota.vehiculo_propiedad p
+     WHERE p.vehiculo_id = NEW.vehiculo_id AND p.org_id = NEW.org_id
+       AND v_fecha >= p.desde AND (p.hasta IS NULL OR v_fecha < p.hasta);
+    IF NOT FOUND THEN
+        -- si la organización nunca tuvo la moto, se deja que la llave compuesta lo rechace con su nombre
+        IF EXISTS (SELECT 1 FROM flota.vehiculo_org vo WHERE vo.vehiculo_id = NEW.vehiculo_id AND vo.org_id = NEW.org_id) THEN
+            RAISE EXCEPTION 'La organización % no tenía el vehículo % el %', NEW.org_id, NEW.vehiculo_id, v_fecha;
+        END IF;
+    ELSIF v_per.hasta IS NOT NULL AND NOT app.es_plataforma() THEN
+        RAISE EXCEPTION 'El período del vehículo % en la organización % ya está cerrado: solo SERLOGIN registra hechos de una moto que ya no es suya',
+            NEW.vehiculo_id, NEW.org_id;
     END IF;
     RETURN NEW;
 END;
@@ -2823,6 +2843,24 @@ BEGIN
                              'flota.llenado_combustible','flota.mantenimiento_ejecutado','flota.odometro','flota.novedad',
                              'flota.vehiculo_evento','incidentes.incidente','incidentes.siniestro'] LOOP
         EXECUTE format('CREATE TRIGGER en_propiedad BEFORE INSERT ON %s FOR EACH ROW EXECUTE FUNCTION flota.trg_en_propiedad()', t);
+    END LOOP;
+END $$;
+-- También al cambiar la fecha, la moto o la organización de un hecho ya guardado.
+DO $$
+DECLARE r record;
+BEGIN
+    FOR r IN SELECT * FROM (VALUES
+        ('ordenes.orden_trabajo','fecha_apertura'), ('flota.asignacion_vehiculo','fecha_inicio'),
+        ('flota.alerta_rastreo','ocurrido_en'), ('flota.viaje','inicio_at'),
+        ('flota.llenado_combustible','fecha'), ('flota.mantenimiento_ejecutado','fecha'),
+        ('flota.odometro','fecha'), ('flota.novedad','fecha'),
+        ('incidentes.incidente','detectado_en'), ('incidentes.siniestro','fecha')
+    ) AS v(tabla, columna)
+    LOOP
+        EXECUTE format($t$CREATE TRIGGER en_propiedad_upd BEFORE UPDATE ON %s FOR EACH ROW
+                          WHEN (OLD.org_id IS DISTINCT FROM NEW.org_id OR OLD.vehiculo_id IS DISTINCT FROM NEW.vehiculo_id
+                                OR OLD.%I IS DISTINCT FROM NEW.%I)
+                          EXECUTE FUNCTION flota.trg_en_propiedad()$t$, r.tabla, r.columna, r.columna);
     END LOOP;
 END $$;
 
@@ -2849,6 +2887,9 @@ BEGIN
     END IF;
     IF EXISTS (SELECT 1 FROM ordenes.orden_trabajo WHERE vehiculo_id = p_vehiculo AND estado IN ('abierta','en_proceso')) THEN
         RAISE EXCEPTION 'El vehículo % tiene una orden de trabajo abierta; ciérrela antes de trasladarlo', v.placa;
+    END IF;
+    IF EXISTS (SELECT 1 FROM flota.viaje WHERE vehiculo_id = p_vehiculo AND fin_at IS NULL) THEN
+        RAISE EXCEPTION 'El vehículo % tiene un viaje abierto; ciérrelo antes de trasladarlo', v.placa;
     END IF;
 
     SELECT desde INTO v_desde FROM flota.vehiculo_propiedad WHERE vehiculo_id = p_vehiculo AND hasta IS NULL;
@@ -2897,8 +2938,8 @@ $$;
 REVOKE ALL ON FUNCTION flota.trasladar_vehiculo(bigint, bigint, date, text) FROM PUBLIC;
 
 -- Historial técnico que acompaña a la moto: la organización actual (y SERLOGIN) ve el
--- odómetro, los mantenimientos y las órdenes de sus motos aunque los haya generado una
--- cooperativa anterior. Sin personas, sin novedades, sin conductores. La vista corre con los
+-- odómetro, los mantenimientos, las órdenes y las novedades abiertas de sus motos aunque los
+-- haya generado una cooperativa anterior. Sin personas ni conductores. La vista corre con los
 -- permisos de su dueño (sin RLS) y filtra ella misma: su dueño debe ser superusuario o BYPASSRLS.
 CREATE OR REPLACE VIEW flota.v_historial_tecnico_vehiculo WITH (security_barrier = true) AS
 SELECT v.vehiculo_id, 'odometro'::text AS origen, o.fecha, o.km, o.fuente AS detalle, o.org_id
@@ -2914,7 +2955,18 @@ UNION ALL
 SELECT v.vehiculo_id, 'orden', (ot.fecha_apertura AT TIME ZONE 'America/Guayaquil')::date,
        coalesce(ot.km_cierre, ot.km_apertura), ot.numero, ot.org_id
 FROM ordenes.orden_trabajo ot JOIN flota.vehiculo v ON v.vehiculo_id = ot.vehiculo_id
-WHERE ot.estado <> 'anulada' AND (v.org_id = (SELECT app.org_actual()) OR (SELECT app.es_plataforma()));
+WHERE ot.estado <> 'anulada' AND (v.org_id = (SELECT app.org_actual()) OR (SELECT app.es_plataforma()))
+UNION ALL
+SELECT v.vehiculo_id, 'novedad_abierta', n.fecha, NULL::int, n.descripcion, n.org_id
+FROM flota.novedad n JOIN flota.vehiculo v ON v.vehiculo_id = n.vehiculo_id
+WHERE n.estado = 'abierta' AND (v.org_id = (SELECT app.org_actual()) OR (SELECT app.es_plataforma()));
+
+-- Ficha mínima de las motos que la organización tuvo y ya no son suyas: sin GPS, km ni estado.
+CREATE VIEW flota.v_vehiculo_anterior WITH (security_barrier = true) AS
+SELECT v.vehiculo_id, v.placa, v.tipo_vehiculo_id, v.marca, v.modelo, v.anio, p.org_id, p.desde, p.hasta
+FROM flota.vehiculo_propiedad p
+JOIN flota.vehiculo v ON v.vehiculo_id = p.vehiculo_id
+WHERE p.hasta IS NOT NULL AND p.org_id = (SELECT app.org_actual()) AND v.org_id <> p.org_id;
 
 -- =====================================================================
 -- Bloqueo de escritura en períodos cerrados (RF-21)

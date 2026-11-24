@@ -143,11 +143,8 @@ CREATE POLICY lectura_partes ON flota.traslado_vehiculo FOR SELECT
   USING (org_origen_id = (SELECT app.org_actual()) OR org_destino_id = (SELECT app.org_actual()) OR (SELECT app.es_plataforma()));
 CREATE POLICY escritura_plataforma ON flota.traslado_vehiculo FOR ALL
   USING ((SELECT app.es_plataforma())) WITH CHECK ((SELECT app.es_plataforma()));
--- La cooperativa que tuvo la moto sigue viendo su ficha, solo lectura (escribir sigue
--- exigiendo aislamiento_org: ser la dueña actual).
-CREATE POLICY lectura_historica ON flota.vehiculo FOR SELECT
-  USING (EXISTS (SELECT 1 FROM flota.vehiculo_org vo
-                 WHERE vo.vehiculo_id = vehiculo.vehiculo_id AND vo.org_id = (SELECT app.org_actual())));
+-- La cooperativa que tuvo la moto NO ve su ficha (GPS, km, estado): ve sus propios hechos,
+-- el registro del traslado y la ficha mínima de flota.v_vehiculo_anterior.
 GRANT EXECUTE ON FUNCTION flota.trasladar_vehiculo(bigint, bigint, date, text) TO serlogin_app;
 
 -- 5.b Las réplicas de central y lo que SERLOGIN le cobra: la cooperativa lo LEE,

@@ -61,7 +61,7 @@ erDiagram
 | `vehiculo_propiedad` | Períodos de cada dueña | `vehiculo_id`, `org_id`, `desde` (incl.; `-infinity` = desde siempre), `hasta` (excl.; NULL = vigente), `traslado_id`. Sin solapes. |
 | `traslado_vehiculo` | El trámite | `vehiculo_id`, `org_origen_id`, `org_destino_id`, `fecha_efectiva`, `km_al_traslado`, `motivo`, `estado`, quién lo pidió y ejecutó |
 
-Función `flota.trasladar_vehiculo(vehiculo, org_destino, fecha, motivo)`: solo SERLOGIN; rechaza moto de baja, con orden abierta, fecha futura o con registros de la cooperativa de origen desde esa fecha; cierra la asignación, cierra y abre el período, cambia la dueña, suelta el GPS si el servidor Traccar no es el mismo y registra el evento.
+Función `flota.trasladar_vehiculo(vehiculo, org_destino, fecha, motivo)`: solo SERLOGIN; rechaza moto de baja, con orden o viaje abierto, fecha futura o con registros de la cooperativa de origen desde esa fecha; cierra la asignación, cierra y abre el período, cambia la dueña, suelta el GPS si el servidor Traccar no es el mismo y registra el evento.
 
 ### Operación diaria
 | Tabla | Qué es | Columnas clave |
@@ -89,7 +89,9 @@ Función `flota.trasladar_vehiculo(vehiculo, org_destino, fecha, motivo)`: solo 
 
 ### Vistas
 - `v_documento_estado`: calcula vigente / por vencer / vencido de los documentos (no hay columna `estado`).
-- `v_historial_tecnico_vehiculo`: odómetro, mantenimientos y órdenes de las motos de la organización actual, incluidos los de cooperativas anteriores. Sin personas ni novedades.
+- `v_historial_tecnico_vehiculo`: odómetro, mantenimientos, órdenes y novedades abiertas de las motos de la organización actual, incluidos los de cooperativas anteriores. Sin personas ni conductores.
+- `v_vehiculo_anterior`: ficha mínima (placa, tipo, marca, modelo, año y período) de las motos que la organización tuvo y ya no son suyas. Sin GPS, km ni estado.
+- `v_cambio_aceite_moto` y `v_medicion_llanta_moto`: fuentes de `v_estado_aceite` y `v_tendencia_llantas`; leen la historia completa de la moto para que el ciclo de aceite y el desgaste de llantas sigan al vehículo y no a la cooperativa.
 
 ## 3. Reglas que el esquema impone
 1. El km de un vehículo **nunca retrocede**. Una lectura que baja se guarda como `incoherente` y no actualiza `km_actuales`.
@@ -102,8 +104,8 @@ Función `flota.trasladar_vehiculo(vehiculo, org_destino, fecha, motivo)`: solo 
 8. Lat/lon dentro de rango; galones > 0; km ≥ 0.
 9. La placa es única en todo el sistema (es de la moto, no de la cooperativa).
 10. La cooperativa de una moto solo cambia con `flota.trasladar_vehiculo()`. Los hechos ya registrados conservan la organización de su fecha.
-11. Un hecho nuevo (orden, lectura, novedad, mantenimiento, asignación, evento…) debe caer dentro de un período en que su organización tenía la moto.
+11. Un hecho nuevo (orden, lectura, novedad, mantenimiento, asignación, evento…) debe caer dentro de un período en que su organización tenía la moto. Lo mismo al cambiar su fecha, su moto o su organización. En un período ya cerrado solo escribe SERLOGIN.
 12. Los eventos de la moto no se editan ni se borran.
 
 ## 4. Nota
-La migración `004_flota.sql` es una versión simple antigua (otro modelo, estados distintos). Este documento describe la v3.3 del DDL completo; las bases creadas con 3.2 se actualizan con `db/migrations/012_flota_traslados.sql`.
+La migración `004_flota.sql` es una versión simple antigua (otro modelo, estados distintos). Este documento describe la v3.3 del DDL completo; las bases creadas con 3.2 se actualizan con `db/migrations/012_flota_traslados.sql` y `013_flota_traslados_correcciones.sql`.

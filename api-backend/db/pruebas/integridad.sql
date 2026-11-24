@@ -492,9 +492,14 @@ SELECT prueba.comprobar('traslado: el GPS se suelta si el servidor Traccar no es
 -- quién ve qué después del traslado (como el backend)
 SET ROLE serlogin_app;
 SELECT set_config('app.org_id', '2', true), set_config('app.usuario_id', '', true);
-SELECT prueba.comprobar('RLS traslado: B, que tuvo la moto, sigue viendo su ficha',
-  $q$SELECT count(*) = 1 FROM flota.vehiculo WHERE vehiculo_id=30$q$);
-SELECT prueba.comprobar('RLS traslado: B ya no puede editarla',
+SELECT prueba.comprobar('RLS traslado: B, que tuvo la moto, ya no ve su ficha (GPS, km, estado)',
+  $q$SELECT count(*) = 0 FROM flota.vehiculo WHERE vehiculo_id=30$q$);
+SELECT prueba.comprobar('RLS traslado: B ve la ficha mínima de la moto que tuvo',
+  $q$SELECT count(*) = 1 AND bool_and(placa = 'TRA-030') FROM flota.v_vehiculo_anterior WHERE vehiculo_id=30$q$);
+SELECT prueba.comprobar('RLS traslado: la ficha mínima no trae GPS, km ni estado',
+  $q$SELECT count(*) = 0 FROM information_schema.columns
+     WHERE table_schema='flota' AND table_name='v_vehiculo_anterior' AND column_name IN ('gps_lat','gps_lon','km_actuales','estado','traccar_device_id')$q$);
+SELECT prueba.comprobar('RLS traslado: B no puede editar la moto que tuvo',
   $q$WITH u AS (UPDATE flota.vehiculo SET color='ROJO' WHERE vehiculo_id=30 RETURNING 1) SELECT count(*) = 0 FROM u$q$);
 SELECT prueba.comprobar('RLS traslado: B ve solo sus propias lecturas de la moto',
   $q$SELECT count(*) = 1 AND bool_and(org_id = 2) FROM flota.odometro WHERE vehiculo_id=30$q$);
@@ -511,6 +516,62 @@ SELECT prueba.comprobar('RLS traslado: A, dueña actual, ve el historial técnic
   $q$SELECT count(DISTINCT org_id) = 2 FROM flota.v_historial_tecnico_vehiculo WHERE vehiculo_id=30 AND origen='odometro'$q$);
 SELECT prueba.comprobar('RLS traslado: A no ve las lecturas de B en la tabla',
   $q$SELECT bool_and(org_id = 1) FROM flota.odometro WHERE vehiculo_id=30$q$);
+RESET ROLE;
+
+-- ── correcciones de la auditoría (migración 013) ───────────────────────
+SELECT set_config('app.org_id','1',true), set_config('app.usuario_id','10',true);
+INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa,km_actuales) VALUES
+  (32,1,1,'TRA-032',100),(33,1,1,'TRA-033',200),(34,1,1,'TRA-034',300);
+INSERT INTO flota.viaje(org_id,vehiculo_id,inicio_at) VALUES (1,32,now()-interval '3 days');
+INSERT INTO flota.novedad(org_id,vehiculo_id,fecha,descripcion) VALUES (1,33,current_date-3,'Cadena suena');
+INSERT INTO flota.odometro(org_id,vehiculo_id,fecha,km,fuente) VALUES (1,33,current_date-10,200,'manual');
+INSERT INTO flota.mantenimiento_ejecutado(org_id,vehiculo_id,regla_id,km_ejecucion,fecha)
+  VALUES (1,34,(SELECT regla_id FROM flota.regla_mantenimiento WHERE org_id=1 AND tipo_servicio_id=1),300,current_date-20);
+
+-- H1: un viaje abierto bloquearía a la cooperativa nueva
+SELECT set_config('app.org_id','3',true);
+SELECT prueba.probar('traslado: con un viaje abierto', 'rechaza',
+  $q$SELECT flota.trasladar_vehiculo(32, 2, current_date-1, 'Reasignación')$q$, 'viaje abierto');
+SELECT prueba.probar('traslado: con el viaje ya cerrado', 'acepta',
+  $q$UPDATE flota.viaje SET fin_at = now() - interval '2 days' WHERE vehiculo_id=32;
+     SELECT flota.trasladar_vehiculo(32, 2, current_date-1, 'Reasignación')$q$);
+SELECT prueba.probar('traslado: B puede abrir su propio viaje en la moto recibida', 'acepta',
+  $q$INSERT INTO flota.viaje(org_id,vehiculo_id,inicio_at) VALUES (2,32,now())$q$);
+SELECT prueba.probar('traslado: 33 y 34 pasan a B', 'acepta',
+  $q$SELECT flota.trasladar_vehiculo(33, 2, current_date-1, 'Reasignación');
+     SELECT flota.trasladar_vehiculo(34, 2, current_date-1, 'Reasignación')$q$);
+
+-- H5: período cerrado — solo SERLOGIN escribe
+SELECT set_config('app.org_id','1',true);
+SELECT prueba.probar('período cerrado: A registra una lectura retroactiva de la moto 33', 'rechaza',
+  $q$INSERT INTO flota.odometro(org_id,vehiculo_id,fecha,km,fuente) VALUES (1,33,current_date-9,205,'manual')$q$, 'ya está cerrado');
+SELECT prueba.probar('período cerrado: A mueve una lectura vieja a hoy', 'rechaza',
+  $q$UPDATE flota.odometro SET fecha = current_date WHERE vehiculo_id=33 AND org_id=1$q$, 'no tenía el vehículo');
+SELECT set_config('app.org_id','3',true);
+SELECT prueba.probar('período cerrado: SERLOGIN sí puede cargar historia', 'acepta',
+  $q$INSERT INTO flota.odometro(org_id,vehiculo_id,fecha,km,fuente) VALUES (1,33,current_date-8,210,'manual')$q$);
+
+-- como B, el backend
+SET ROLE serlogin_app;
+SELECT set_config('app.org_id', '2', true), set_config('app.usuario_id', '', true);
+-- H2: la novedad abierta de A viaja con la moto, sin conductor
+SELECT prueba.comprobar('H2: B ve la novedad abierta de la moto 33 en el historial técnico',
+  $q$SELECT count(*) = 1 AND bool_and(detalle = 'Cadena suena') FROM flota.v_historial_tecnico_vehiculo
+     WHERE vehiculo_id=33 AND origen='novedad_abierta'$q$);
+SELECT prueba.comprobar('H2: el historial técnico no tiene columna de conductor',
+  $q$SELECT count(*) = 0 FROM information_schema.columns
+     WHERE table_schema='flota' AND table_name='v_historial_tecnico_vehiculo' AND column_name LIKE '%conductor%'$q$);
+-- H3: el aceite que cambió A cuenta para B
+SELECT prueba.comprobar('H3: B ve el último cambio de aceite que hizo A (no «sin_registro»)',
+  $q$SELECT estado = 'al_dia' AND km_ultimo_cambio = 300 FROM flota.v_estado_aceite WHERE vehiculo_id=34$q$);
+-- H4: la anterior no ve la ficha
+SELECT set_config('app.org_id', '1', true);
+SELECT prueba.comprobar('H4: A no ve la ficha de la moto 33 que ya no es suya',
+  $q$SELECT count(*) = 0 FROM flota.vehiculo WHERE vehiculo_id=33$q$);
+SELECT prueba.comprobar('H4: A ve la ficha mínima de las motos que trasladó',
+  $q$SELECT count(*) = 4 FROM flota.v_vehiculo_anterior WHERE vehiculo_id IN (31,32,33,34)$q$);
+SELECT prueba.comprobar('H4: el estado del aceite de la moto 34 ya no aparece para A',
+  $q$SELECT count(*) = 0 FROM flota.v_estado_aceite WHERE vehiculo_id=34$q$);
 RESET ROLE;
 
 -- ── resultado ──────────────────────────────────────────────────────────
