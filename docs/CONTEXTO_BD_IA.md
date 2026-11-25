@@ -589,41 +589,6 @@ inventario.movimiento_detalle — Qué producto y cuánto. En las salidas el cos
   precio_venta numeric(12,2)
   observacion text
 
-inventario.orden_trabajo — El mantenimiento de un vehículo. Los repuestos salen de la maleta del técnico al cerrar la orden, al costo promedio; si no están en la maleta, la orden no cierra. Anularla devuelve los repuestos a la maleta.
-  orden_id bigint PK UQ
-  org_id bigint NN UQ → registry.organizacion
-  numero text NN UQ
-  vehiculo_id bigint NN UQ
-  tipo_servicio_id bigint NN → flota.tipo_servicio
-  tecnico_id bigint NN
-  maleta_id bigint NN
-  conductor_id bigint
-  estado text NN
-  km_apertura integer NN
-  km_cierre integer
-  fecha_apertura timestamptz NN
-  fecha_cierre timestamptz
-  mm_llanta_del numeric(4,1)
-  mm_llanta_tra numeric(4,1)
-  bateria_v numeric(5,2)
-  compresion_psi numeric(6,2)
-  bujia_kohm numeric(6,2)
-  tecnico_externo text
-  acta_archivo_id bigint
-  incompleta boolean NN
-  observacion text
-  created_at timestamptz NN
-  updated_at timestamptz NN
-
-inventario.ot_detalle — Repuestos, servicios y mano de obra de la orden. Solo los repuestos descuentan stock.
-  detalle_id bigint PK
-  orden_id bigint NN UQ → inventario.orden_trabajo
-  tipo text NN
-  producto_id bigint UQ → inventario.producto
-  descripcion text
-  cantidad numeric(14,4) NN
-  costo numeric(14,6) NN
-
 inventario.producto — Los repuestos e insumos se registran aquí a mano, antes de cualquier compra. Los costos los mantiene la base; nadie los edita.
   producto_id bigint PK UQ
   org_id bigint NN UQ → registry.organizacion
@@ -699,6 +664,19 @@ inventario.stock — Saldo actual por producto y bodega. Es un espejo del últim
 ### flota
 
 ```text
+flota.agencia — Agencias de la cooperativa (Matriz, Manta, Bahía…). La cooperativa es la organización (tenant), así que sus agencias cuelgan de org_id. clientes.cliente_agencia queda para la facturación de SERLOGIN.
+  agencia_id bigint PK UQ
+  org_id bigint NN UQ → registry.organizacion
+  nombre text NN UQ
+  direccion text
+  ciudad text
+  provincia text
+  lat numeric(9,6)
+  lon numeric(9,6)
+  activo boolean NN
+  created_at timestamptz NN
+  updated_at timestamptz NN
+
 flota.alerta_rastreo — Los eventos que manda Traccar: entrada y salida de geocerca, exceso de velocidad, SOS. El worker los inserta con ON CONFLICT DO NOTHING.
   alerta_id bigint PK
   org_id bigint NN UQ → registry.organizacion
@@ -721,17 +699,17 @@ flota.asignacion_vehiculo — Qué vehículo sirve a qué agencia y con qué con
   asignacion_id bigint PK
   org_id bigint NN → registry.organizacion
   vehiculo_id bigint NN
-  cliente_agencia_id bigint
+  agencia_id bigint
   conductor_id bigint
   fecha_inicio date NN
   fecha_fin date
   motivo_cambio text
   created_at timestamptz NN
 
-flota.capacitacion — Charlas de conducción defensiva y seguridad vial. Se dictan en una agencia del cliente, por eso apunta a cliente_agencia.
+flota.capacitacion — Charlas de conducción defensiva y seguridad vial. Se dictan en una agencia de la cooperativa, por eso apunta a flota.agencia.
   cap_id bigint PK
   org_id bigint NN → registry.organizacion
-  cliente_agencia_id bigint
+  agencia_id bigint
   tipo text NN
   nombre text NN
   fecha date NN
@@ -832,10 +810,10 @@ flota.modelo_lubricante — Qué aceite usa cada modelo de moto en cada organiza
   producto_id bigint NN
   created_at timestamptz NN
 
-flota.novedad — Lo que el conductor o el técnico reporta de una unidad: ruido, falla, desgaste. Queda abierta hasta que una orden de trabajo la resuelve; entonces se cierra indicando esa orden y quién lo confirmó.
+flota.novedad — Lo que el conductor o el técnico reporta de una unidad: ruido, falla, desgaste. Siempre va ligada a una moto (el conductor es opcional). Queda abierta hasta que una orden de trabajo la resuelve; entonces se cierra indicando esa orden y quién lo confirmó.
   novedad_id bigint PK
   org_id bigint NN → registry.organizacion
-  vehiculo_id bigint
+  vehiculo_id bigint NN
   conductor_id bigint
   fecha date NN
   descripcion text NN
@@ -896,8 +874,21 @@ flota.tipo_vehiculo — Catálogo: moto, auto, camioneta, camión, bus. Existe d
   categoria text NN
   activo boolean NN
 
+flota.traslado_vehiculo — El trámite de pasar una moto de una cooperativa a otra. Solo lo escribe flota.trasladar_vehiculo(), que ejecuta SERLOGIN: cierra la asignación, cierra y abre el período, cambia la dueña y registra el evento. Lo ven las dos partes.
+  traslado_id bigint PK
+  vehiculo_id bigint NN → flota.vehiculo
+  org_origen_id bigint NN → registry.organizacion
+  org_destino_id bigint NN → registry.organizacion
+  fecha_efectiva date NN
+  km_al_traslado integer NN
+  motivo text NN
+  estado text NN
+  solicitado_por bigint → registry.usuario
+  ejecutado_por bigint → registry.usuario
+  created_at timestamptz NN
+
 flota.vehiculo — La unidad. El rastreo no vive aquí: Traccar es la fuente de verdad y de él solo se guarda el enlace y la última posición conocida.
-  vehiculo_id bigint PK UQ
+  vehiculo_id bigint PK
   org_id bigint NN UQ → registry.organizacion
   tipo_vehiculo_id bigint NN → flota.tipo_vehiculo
   placa text NN UQ
@@ -931,12 +922,38 @@ flota.vehiculo_documento — Matrícula, revisión técnica, SOAT, póliza. El t
   created_at timestamptz NN
   updated_at timestamptz NN
 
+flota.vehiculo_evento — Bitácora de la moto: baja, retiro a taller, reemplazo, traslado. Reemplaza el CSV de movimientos de flota. Solo se agregan; corregir es agregar otro evento.
+  evento_id bigint PK
+  org_id bigint NN → registry.organizacion
+  vehiculo_id bigint NN
+  tipo text NN
+  fecha date NN
+  motivo text NN
+  fuente text NN
+  traslado_id bigint → flota.traslado_vehiculo
+  created_by bigint → registry.usuario
+  created_at timestamptz NN
+
+flota.vehiculo_org — Organizaciones que han tenido la moto. Es el anclaje de las llaves compuestas (org_id, vehiculo_id) de las tablas hijas: un hecho solo puede ser de una organización que tuvo la moto, y trasladarla no reescribe la historia.
+  org_id bigint PK → registry.organizacion
+  vehiculo_id bigint PK → flota.vehiculo
+  created_at timestamptz NN
+
+flota.vehiculo_propiedad — Períodos de cada dueña de la moto, sin solapes. Si vuelve a una cooperativa anterior, se abre un período nuevo. El trigger en_propiedad exige que todo hecho nuevo caiga en un período de su organización.
+  propiedad_id bigint PK
+  vehiculo_id bigint NN UQ
+  org_id bigint NN
+  desde date NN
+  hasta date
+  traslado_id bigint → flota.traslado_vehiculo
+  created_at timestamptz NN
+
 flota.viaje — Un recorrido con inicio y fin. La ruta se guarda en GeoJSON: es un resumen para reportes, no el rastro minuto a minuto, que está en Traccar.
   viaje_id bigint PK
   org_id bigint NN → registry.organizacion
   vehiculo_id bigint NN UQ
   conductor_id bigint
-  cliente_agencia_id bigint
+  agencia_id bigint
   km_inicio integer
   km_fin integer
   origen text
@@ -945,6 +962,45 @@ flota.viaje — Un recorrido con inicio y fin. La ruta se guarda en GeoJSON: es 
   inicio_at timestamptz NN
   fin_at timestamptz
   created_at timestamptz NN
+```
+
+### ordenes
+
+```text
+ordenes.orden_trabajo — El mantenimiento de un vehículo. Los repuestos salen de la maleta del técnico al cerrar la orden, al costo promedio; si no están en la maleta, la orden no cierra. Anularla devuelve los repuestos a la maleta.
+  orden_id bigint PK UQ
+  org_id bigint NN UQ → registry.organizacion
+  numero text NN UQ
+  vehiculo_id bigint NN UQ
+  tipo_servicio_id bigint NN → flota.tipo_servicio
+  tecnico_id bigint NN
+  maleta_id bigint NN
+  conductor_id bigint
+  estado text NN
+  km_apertura integer NN
+  km_cierre integer
+  fecha_apertura timestamptz NN
+  fecha_cierre timestamptz
+  mm_llanta_del numeric(4,1)
+  mm_llanta_tra numeric(4,1)
+  bateria_v numeric(5,2)
+  compresion_psi numeric(6,2)
+  bujia_kohm numeric(6,2)
+  tecnico_externo text
+  acta_archivo_id bigint
+  incompleta boolean NN
+  observacion text
+  created_at timestamptz NN
+  updated_at timestamptz NN
+
+ordenes.ot_detalle — Repuestos, servicios y mano de obra de la orden. Solo los repuestos descuentan stock.
+  detalle_id bigint PK
+  orden_id bigint NN UQ → ordenes.orden_trabajo
+  tipo text NN
+  producto_id bigint UQ → inventario.producto
+  descripcion text
+  cantidad numeric(14,4) NN
+  costo numeric(14,6) NN
 ```
 
 ### incidentes
@@ -1064,6 +1120,8 @@ comun.notificacion.canal: push | email | sms | in_app
 comun.notificacion.estado: pendiente | enviada | fallida | descartada
 comun.parametro.tipo_dato: int | numeric | text | bool
 comun.secuencia: ultimo >= 0
+flota.agencia: (lat >= ('-90'::integer)) AND (lat <= (90))
+flota.agencia: (lon >= ('-180'::integer)) AND (lon <= (180))
 flota.alerta_rastreo: (lat >= ('-90'::integer)) AND (lat <= (90))
 flota.alerta_rastreo: (lon >= ('-180'::integer)) AND (lon <= (180))
 flota.alerta_rastreo.severidad: baja | media | alta | critica
@@ -1083,10 +1141,9 @@ flota.llenado_combustible: galones > (0)
 flota.llenado_combustible: km_actual >= 0
 flota.mantenimiento_ejecutado: km_ejecucion >= 0
 flota.novedad: (estado = 'cerrada') = (cerrado_en IS NOT NULL)
-flota.novedad: (vehiculo_id IS NOT NULL) OR (conductor_id IS NOT NULL)
 flota.novedad.estado: abierta | cerrada
 flota.novedad.origen: acta | whatsapp | orden | manual
-flota.novedad.urgencia: baja | normal | alta | critica
+flota.novedad.urgencia: emergencia | rutina
 flota.odometro.fuente: gps | orden | manual
 flota.odometro: km >= 0
 flota.regla_mantenimiento: (intervalo_km IS NOT NULL) OR (intervalo_dias IS NOT NULL)
@@ -1095,14 +1152,22 @@ flota.regla_mantenimiento: intervalo_km > 0
 flota.tipo_documento.aplica_a: vehiculo | conductor
 flota.tipo_servicio.categoria_vehiculo: moto | auto | camioneta | camion | bus | otro
 flota.tipo_vehiculo.categoria: moto | auto | camioneta | camion | bus | otro
+flota.traslado_vehiculo: btrim(motivo) <> ''
+flota.traslado_vehiculo.estado: solicitado | ejecutado | anulado
+flota.traslado_vehiculo: km_al_traslado >= 0
+flota.traslado_vehiculo: org_origen_id <> org_destino_id
 flota.vehiculo: (anio >= 1900) AND (anio <= 2100)
 flota.vehiculo: (estado = 'baja') = (deleted_at IS NOT NULL)
 flota.vehiculo: (gps_lat >= ('-90'::integer)) AND (gps_lat <= (90))
 flota.vehiculo: (gps_lon >= ('-180'::integer)) AND (gps_lon <= (180))
 flota.vehiculo: cilindraje > 0
-flota.vehiculo.estado: operativo | taller | baja
+flota.vehiculo.estado: operativo | taller | no_operativa | baja
 flota.vehiculo: km_actuales >= 0
 flota.vehiculo_documento: (emitido_en IS NULL) OR (vencimiento IS NULL) OR (vencimiento >= emitido_en)
+flota.vehiculo_evento: btrim(fuente) <> ''
+flota.vehiculo_evento: btrim(motivo) <> ''
+flota.vehiculo_evento.tipo: baja | retiro_taller | reemplazo | traslado
+flota.vehiculo_propiedad: (hasta IS NULL) OR (hasta > desde)
 flota.viaje: fin_at >= inicio_at
 flota.viaje: km_fin >= km_inicio
 flota.viaje: km_inicio >= 0
@@ -1154,20 +1219,6 @@ inventario.movimiento.tipo: inventario_inicial | ingreso | egreso | transferenci
 inventario.movimiento_detalle: cantidad <> (0)
 inventario.movimiento_detalle: costo_unitario >= (0)
 inventario.movimiento_detalle: precio_venta >= (0)
-inventario.orden_trabajo: (estado <> 'cerrada') OR ((km_cierre IS NOT NULL) AND (fecha_cierre IS NOT NULL))
-inventario.orden_trabajo: (fecha_cierre IS NULL) OR (fecha_cierre >= fecha_apertura)
-inventario.orden_trabajo: bateria_v > (0)
-inventario.orden_trabajo: bujia_kohm >= (0)
-inventario.orden_trabajo: compresion_psi > (0)
-inventario.orden_trabajo.estado: abierta | en_proceso | cerrada | anulada
-inventario.orden_trabajo: km_apertura >= 0
-inventario.orden_trabajo: km_cierre >= km_apertura
-inventario.orden_trabajo: mm_llanta_del > (0)
-inventario.orden_trabajo: mm_llanta_tra > (0)
-inventario.ot_detalle: ((tipo = 'producto') AND (producto_id IS NOT NULL)) OR ((tipo = ANY (ARRAY['servicio', 'mano_obra'])) AND (descripcion IS NOT NULL) AND (producto_id IS NULL))
-inventario.ot_detalle: cantidad > (0)
-inventario.ot_detalle: costo >= (0)
-inventario.ot_detalle.tipo: producto | servicio | mano_obra
 inventario.producto: (stock_max IS NULL) OR (stock_max >= stock_min)
 inventario.producto: (tarifa_iva >= (0)) AND (tarifa_iva <= (100))
 inventario.producto: costo_promedio >= (0)
@@ -1184,6 +1235,20 @@ inventario.solicitud_compra.estado: pendiente | aprobada | rechazada | ejecutada
 inventario.solicitud_compra.prioridad: baja | normal | alta | urgente
 inventario.solicitud_compra_linea: cantidad > (0)
 inventario.stock: cantidad >= (0)
+ordenes.orden_trabajo: (estado <> 'cerrada') OR ((km_cierre IS NOT NULL) AND (fecha_cierre IS NOT NULL))
+ordenes.orden_trabajo: (fecha_cierre IS NULL) OR (fecha_cierre >= fecha_apertura)
+ordenes.orden_trabajo: bateria_v > (0)
+ordenes.orden_trabajo: bujia_kohm >= (0)
+ordenes.orden_trabajo: compresion_psi > (0)
+ordenes.orden_trabajo.estado: abierta | en_proceso | cerrada | anulada
+ordenes.orden_trabajo: km_apertura >= 0
+ordenes.orden_trabajo: km_cierre >= km_apertura
+ordenes.orden_trabajo: mm_llanta_del > (0)
+ordenes.orden_trabajo: mm_llanta_tra > (0)
+ordenes.ot_detalle: ((tipo = 'producto') AND (producto_id IS NOT NULL)) OR ((tipo = ANY (ARRAY['servicio', 'mano_obra'])) AND (descripcion IS NOT NULL) AND (producto_id IS NULL))
+ordenes.ot_detalle: cantidad > (0)
+ordenes.ot_detalle: costo >= (0)
+ordenes.ot_detalle.tipo: producto | servicio | mano_obra
 registry.organizacion.estado: activa | suspendida | baja
 registry.organizacion.tipo: serlogin | segurimax | cliente
 registry.usuario.estado: activo | inactivo | bloqueado
@@ -1206,6 +1271,8 @@ comercial.suscripcion (org_id, suscripcion_id)
 comun.archivo (org_id, archivo_id)
 comun.informe (org_id, numero)
 comun.notificacion (usuario_id, dedup_key) WHERE (dedup_key IS NOT NULL)
+flota.agencia (org_id, agencia_id)
+flota.agencia (org_id, nombre)
 flota.alerta_rastreo (org_id, traccar_event_id) WHERE (traccar_event_id IS NOT NULL)
 flota.conductor (org_id, cedula)
 flota.conductor (org_id, conductor_id)
@@ -1220,9 +1287,9 @@ flota.regla_mantenimiento (org_id, tipo_servicio_id, tipo_vehiculo_id) NULLS NOT
 flota.tipo_documento (codigo)
 flota.tipo_servicio (codigo)
 flota.tipo_vehiculo (codigo)
-flota.vehiculo (org_id, placa) WHERE (deleted_at IS NULL)
 flota.vehiculo (org_id, traccar_device_id) WHERE ((traccar_device_id IS NOT NULL) AND (deleted_at IS NULL))
-flota.vehiculo (org_id, vehiculo_id)
+flota.vehiculo (placa) WHERE (deleted_at IS NULL)
+flota.vehiculo_propiedad (vehiculo_id) WHERE (hasta IS NULL)
 flota.viaje (vehiculo_id) WHERE (fin_at IS NULL)
 incidentes.incidente (org_id, codigo)
 incidentes.incidente (org_id, incidente_id)
@@ -1244,10 +1311,6 @@ inventario.marca (org_id, nombre)
 inventario.movimiento (org_id, movimiento_id)
 inventario.movimiento (org_id, numero)
 inventario.movimiento_detalle (movimiento_id, producto_id)
-inventario.orden_trabajo (org_id, numero)
-inventario.orden_trabajo (org_id, orden_id)
-inventario.orden_trabajo (vehiculo_id) WHERE (estado = ANY (ARRAY['abierta'::text, 'en_proceso'::text]))
-inventario.ot_detalle (orden_id, producto_id)
 inventario.producto (org_id, codigo)
 inventario.producto (org_id, producto_id)
 inventario.proveedor (org_id, proveedor_id)
@@ -1255,6 +1318,10 @@ inventario.proveedor (org_id, ruc)
 inventario.proveedor_producto (proveedor_id, codigo_proveedor)
 inventario.solicitud_compra_linea (solicitud_id, producto_id)
 inventario.stock (producto_id, bodega_id)
+ordenes.orden_trabajo (org_id, numero)
+ordenes.orden_trabajo (org_id, orden_id)
+ordenes.orden_trabajo (vehiculo_id) WHERE (estado = ANY (ARRAY['abierta'::text, 'en_proceso'::text]))
+ordenes.ot_detalle (orden_id, producto_id)
 registry.organizacion (slug) WHERE (deleted_at IS NULL)
 registry.usuario (org_id, usuario_id)
 ```
@@ -1275,8 +1342,8 @@ incidentes.reporte_ecu911.incidente_id → incidentes.incidente
 inventario.compra_detalle.compra_id → inventario.compra
 inventario.conteo_detalle.conteo_id → inventario.conteo
 inventario.movimiento_detalle.movimiento_id → inventario.movimiento
-inventario.ot_detalle.orden_id → inventario.orden_trabajo
 inventario.solicitud_compra_linea.solicitud_id → inventario.solicitud_compra
+ordenes.ot_detalle.orden_id → ordenes.orden_trabajo
 ```
 
 ## Triggers (además de set_updated_at)
@@ -1297,22 +1364,45 @@ comercial.factura_serlogin | factura_numero | trg_factura_numero
 comercial.pago | auditar | trg_auditar
 comercial.pago | pago_saldo | trg_pago_saldo
 comercial.suscripcion | auditar | trg_auditar
+flota.alerta_rastreo | en_propiedad | trg_en_propiedad
+flota.alerta_rastreo | en_propiedad_upd | trg_en_propiedad
 flota.asignacion_vehiculo | asignacion_activos | trg_asignacion_activos
 flota.asignacion_vehiculo | auditar | trg_auditar
+flota.asignacion_vehiculo | en_propiedad | trg_en_propiedad
+flota.asignacion_vehiculo | en_propiedad_upd | trg_en_propiedad
 flota.conductor | auditar | trg_auditar
 flota.conductor_documento | documento_ambito | trg_documento_ambito
 flota.integracion_traccar | auditar | trg_auditar
+flota.llenado_combustible | en_propiedad | trg_en_propiedad
+flota.llenado_combustible | en_propiedad_upd | trg_en_propiedad
 flota.llenado_combustible | llenado_km | trg_llenado
+flota.mantenimiento_ejecutado | en_propiedad | trg_en_propiedad
+flota.mantenimiento_ejecutado | en_propiedad_upd | trg_en_propiedad
 flota.mantenimiento_ejecutado | mantenimiento_proximo | trg_mantenimiento
+flota.novedad | en_propiedad | trg_en_propiedad
+flota.novedad | en_propiedad_upd | trg_en_propiedad
 flota.odometro | bloquear_periodo_cerrado | trg_bloquear_periodo_cerrado
+flota.odometro | en_propiedad | trg_en_propiedad
+flota.odometro | en_propiedad_upd | trg_en_propiedad
 flota.odometro | odometro_km | trg_odometro_km
+flota.traslado_vehiculo | auditar | trg_auditar
 flota.vehiculo | auditar | trg_auditar
+flota.vehiculo | org_fijo | trg_vehiculo_org_fijo
+flota.vehiculo | propiedad_inicial | trg_vehiculo_propiedad_inicial
 flota.vehiculo | vehiculo_km | trg_vehiculo_km
 flota.vehiculo_documento | documento_ambito | trg_documento_ambito
+flota.vehiculo_evento | en_propiedad | trg_en_propiedad
+flota.vehiculo_evento | inmutable | trg_evento_inmutable
+flota.viaje | en_propiedad | trg_en_propiedad
+flota.viaje | en_propiedad_upd | trg_en_propiedad
 flota.viaje | viaje_ciclo | trg_viaje
 incidentes.incidente | auditar | trg_auditar
+incidentes.incidente | en_propiedad | trg_en_propiedad
+incidentes.incidente | en_propiedad_upd | trg_en_propiedad
 incidentes.incidente | incidente_coherencia | trg_incidente
 incidentes.siniestro | auditar | trg_auditar
+incidentes.siniestro | en_propiedad | trg_en_propiedad
+incidentes.siniestro | en_propiedad_upd | trg_en_propiedad
 inventario.bodega | auditar | trg_auditar
 inventario.compra | auditar | trg_auditar
 inventario.compra | bloquear_periodo_cerrado | trg_bloquear_periodo_cerrado
@@ -1331,12 +1421,14 @@ inventario.movimiento | movimiento_compra | trg_movimiento_compra
 inventario.movimiento | movimiento_compra_estado | trg_movimiento_compra_estado
 inventario.movimiento | numerar | trg_numerar
 inventario.movimiento_detalle | movimiento_detalle_congelado | trg_movimiento_detalle_congelado
-inventario.orden_trabajo | auditar | trg_auditar
-inventario.orden_trabajo | bloquear_periodo_cerrado | trg_bloquear_periodo_cerrado
-inventario.orden_trabajo | numerar | trg_numerar
-inventario.orden_trabajo | ot_ciclo | trg_ot_ciclo
-inventario.orden_trabajo | ot_registra_mantenimiento | trg_ot_registra_mantenimiento
-inventario.ot_detalle | ot_detalle_congelado | trg_ot_detalle_congelado
 inventario.producto | auditar | trg_auditar
+ordenes.orden_trabajo | auditar | trg_auditar
+ordenes.orden_trabajo | bloquear_periodo_cerrado | trg_bloquear_periodo_cerrado
+ordenes.orden_trabajo | en_propiedad | trg_en_propiedad
+ordenes.orden_trabajo | en_propiedad_upd | trg_en_propiedad
+ordenes.orden_trabajo | numerar | trg_numerar
+ordenes.orden_trabajo | ot_ciclo | trg_ot_ciclo
+ordenes.orden_trabajo | ot_registra_mantenimiento | trg_ot_registra_mantenimiento
+ordenes.ot_detalle | ot_detalle_congelado | trg_ot_detalle_congelado
 ```
 <!-- GENERADO:FIN -->
