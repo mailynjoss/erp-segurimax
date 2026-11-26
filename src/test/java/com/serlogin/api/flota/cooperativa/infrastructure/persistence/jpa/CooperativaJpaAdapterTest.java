@@ -2,13 +2,19 @@ package com.serlogin.api.flota.cooperativa.infrastructure.persistence.jpa;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.serlogin.api.flota.cooperativa.domain.Cooperativa;
 import com.serlogin.api.flota.cooperativa.domain.Cooperativa.Estado;
+import com.serlogin.api.flota.cooperativa.domain.exceptions.CooperativaConflictException;
+import com.serlogin.api.flota.cooperativa.domain.exceptions.CooperativaNotFoundException;
 import com.serlogin.api.flota.shared.BaseLocalDisponible;
 import com.serlogin.api.flota.shared.application.Contexto;
+import com.serlogin.api.flota.shared.domain.exceptions.ForbiddenException;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,8 +24,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Contra la base local (rol serlogin_app, con seguridad por fila y la semilla sintética: cooperativas 1 y 2,
- * SERLOGIN 3). Lee registry.v_cooperativa. Si la base no está disponible, las pruebas se omiten. Lo que escribe
- * la prueba de las inactivas se deshace al final.
+ * SERLOGIN 3). Lee registry.v_cooperativa y escribe registry.organizacion. Si la base no está disponible, las
+ * pruebas se omiten. Las de registrar y estados escriben de verdad (cada una con id y slug únicos; la base local es
+ * sintética y se reinicia con "docker compose down -v"); la de las suspendidas se deshace al final.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @ExtendWith(BaseLocalDisponible.class)
@@ -78,6 +85,97 @@ class CooperativaJpaAdapterTest {
     @Test
     void una_organizacion_desconocida_no_ve_nada() {
         assertTrue(adapter.findAll(Contexto.cooperativa(999L), true).isEmpty());
+    }
+
+    // ── registrar y estados (escriben de verdad en la base local: ids y slugs únicos por prueba) ──
+
+    private static long idNuevo() {
+        return 100_000 + ThreadLocalRandom.current().nextInt(900_000);
+    }
+
+    private static String slugNuevo() {
+        return "t" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+    }
+
+    private Cooperativa registrada(long id, String slug) {
+        return adapter.add(SERLOGIN, Cooperativa.registrar(id, slug, "Coop " + slug));
+    }
+
+    @Test
+    void add_registra_la_cooperativa_y_la_ve_ella_misma_y_serlogin() {
+        long id = idNuevo();
+        registrada(id, slugNuevo());
+
+        assertEquals(id, adapter.findById(Contexto.cooperativa(id), id).orElseThrow().getOrgId());
+        assertTrue(ids(adapter.findAll(SERLOGIN, false)).contains(id));
+        assertTrue(adapter.findById(COOP_1, id).isEmpty());
+    }
+
+    @Test
+    void add_con_un_org_id_repetido_da_conflicto() {
+        long id = idNuevo();
+        registrada(id, slugNuevo());
+
+        assertThrows(CooperativaConflictException.class, () -> registrada(id, slugNuevo()));
+    }
+
+    @Test
+    void add_con_un_slug_repetido_da_conflicto_sin_distinguir_mayusculas() {
+        String slug = slugNuevo();
+        registrada(idNuevo(), slug);
+
+        assertThrows(CooperativaConflictException.class, () -> registrada(idNuevo(), slug));
+        assertThrows(CooperativaConflictException.class, () -> registrada(idNuevo(), slug.toUpperCase()));
+    }
+
+    @Test
+    void la_base_rechaza_que_una_cooperativa_registre_otra_aunque_el_servicio_no_lo_impida() {
+        assertThrows(ForbiddenException.class,
+                () -> adapter.add(COOP_1, Cooperativa.registrar(idNuevo(), slugNuevo(), "Intrusa")));
+    }
+
+    @Test
+    void update_suspende_y_reactiva() {
+        long id = idNuevo();
+        Cooperativa c = registrada(id, slugNuevo());
+
+        adapter.update(SERLOGIN, c.suspender());
+        assertFalse(ids(adapter.findAll(SERLOGIN, false)).contains(id));
+        assertEquals(Estado.SUSPENDIDA, adapter.findById(SERLOGIN, id).orElseThrow().getEstado());
+
+        adapter.update(SERLOGIN, c.suspender().reactivar());
+        assertTrue(ids(adapter.findAll(SERLOGIN, false)).contains(id));
+    }
+
+    @Test
+    void update_a_baja_guarda_la_fecha_la_oculta_y_libera_el_slug() {
+        long id = idNuevo();
+        String slug = slugNuevo();
+        Cooperativa c = registrada(id, slug);
+
+        adapter.update(SERLOGIN, c.darDeBaja());
+
+        assertTrue(adapter.findById(SERLOGIN, id).isEmpty());
+        assertFalse(ids(adapter.findAll(SERLOGIN, true)).contains(id));
+        Integer conFecha = transaccion.execute(estado -> {
+            jdbc.queryForList("SELECT set_config('app.org_id', '3', true)");
+            return jdbc.queryForObject(
+                    "SELECT count(*) FROM registry.organizacion WHERE org_id = ? AND estado = 'baja' AND deleted_at IS NOT NULL",
+                    Integer.class, id);
+        });
+        assertEquals(1, conFecha);
+        assertEquals(slug, registrada(idNuevo(), slug).getSlug());
+    }
+
+    @Test
+    void update_de_una_inexistente_o_ya_dada_de_baja_da_no_encontrado() {
+        long id = idNuevo();
+        Cooperativa c = registrada(id, slugNuevo());
+        adapter.update(SERLOGIN, c.darDeBaja());
+
+        assertThrows(CooperativaNotFoundException.class, () -> adapter.update(SERLOGIN, c.darDeBaja()));
+        assertThrows(CooperativaNotFoundException.class,
+                () -> adapter.update(SERLOGIN, Cooperativa.registrar(999_999_999L, "no-existe", "No existe")));
     }
 
     @Test

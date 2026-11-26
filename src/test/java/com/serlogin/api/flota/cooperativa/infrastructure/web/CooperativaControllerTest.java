@@ -1,8 +1,10 @@
 package com.serlogin.api.flota.cooperativa.infrastructure.web;
 
 import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -15,7 +17,10 @@ import com.serlogin.api.flota.shared.infrastructure.security.ContextoSimuladoRes
 import com.serlogin.api.flota.shared.infrastructure.web.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /** El controlador con el caso de uso real y el repositorio en memoria; sin levantar Spring Boot. */
@@ -76,9 +81,71 @@ class CooperativaControllerTest {
                 .andExpect(status().isNotFound());
     }
 
+    // ── registrar y estados ────────────────────────────────────────────
+
+    private ResultActions registrar(String cuerpo, boolean plataforma) throws Exception {
+        MockHttpServletRequestBuilder peticion = post(RUTA).header("X-Org-Id", plataforma ? "3" : "10")
+                .contentType(MediaType.APPLICATION_JSON).content(cuerpo);
+        return mvc.perform(plataforma ? peticion.header("X-Plataforma", "true") : peticion);
+    }
+
+    private static final String NUEVA = "{\"id\":20,\"slug\":\"portoviejo\",\"nombre\":\"Portoviejo\"}";
+
     @Test
-    void es_de_solo_lectura_no_hay_escritura() throws Exception {
-        mvc.perform(post(RUTA).header("X-Org-Id", "3").header("X-Plataforma", "true"))
+    void serlogin_registra_una_cooperativa_y_devuelve_201() throws Exception {
+        registrar(NUEVA, true)
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", RUTA + "/20"))
+                .andExpect(jsonPath("$.id").value(20))
+                .andExpect(jsonPath("$.nombre").value("Portoviejo"))
+                .andExpect(jsonPath("$.estado").value("activa"));
+
+        mvc.perform(get(RUTA + "/20").header("X-Org-Id", "3").header("X-Plataforma", "true"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void una_cooperativa_no_puede_registrar_otra_403() throws Exception {
+        registrar(NUEVA, false).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void registrar_repetido_da_409_y_con_datos_invalidos_400() throws Exception {
+        registrar("{\"id\":11,\"slug\":\"otro\",\"nombre\":\"Otro\"}", true).andExpect(status().isConflict());
+        registrar("{\"id\":20,\"slug\":\"CHONE\",\"nombre\":\"Otro\"}", true).andExpect(status().isConflict());
+        registrar("{\"id\":20,\"nombre\":\"Sin slug\"}", true).andExpect(status().isBadRequest());
+        registrar("{\"id\":0,\"slug\":\"x\",\"nombre\":\"X\"}", true).andExpect(status().isBadRequest());
+        registrar("{\"id\":20,\"slug\":\"x\",\"nombre\":\"  \"}", true).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void serlogin_suspende_reactiva_y_da_de_baja() throws Exception {
+        mvc.perform(post(RUTA + "/11/suspender").header("X-Org-Id", "3").header("X-Plataforma", "true"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.estado").value("suspendida"))
+                .andExpect(jsonPath("$.activa").value(false));
+        mvc.perform(post(RUTA + "/11/reactivar").header("X-Org-Id", "3").header("X-Plataforma", "true"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.estado").value("activa"));
+        mvc.perform(post(RUTA + "/11/baja").header("X-Org-Id", "3").header("X-Plataforma", "true"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.estado").value("baja"));
+        mvc.perform(get(RUTA + "/11").header("X-Org-Id", "3").header("X-Plataforma", "true"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void cambiar_a_un_estado_que_ya_tiene_da_400() throws Exception {
+        mvc.perform(post(RUTA + "/11/reactivar").header("X-Org-Id", "3").header("X-Plataforma", "true"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void una_cooperativa_no_puede_cambiar_estados_403() throws Exception {
+        mvc.perform(post(RUTA + "/10/suspender").header("X-Org-Id", "10")).andExpect(status().isForbidden());
+        mvc.perform(post(RUTA + "/10/baja").header("X-Org-Id", "10")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void una_cooperativa_no_se_borra_no_hay_delete() throws Exception {
+        mvc.perform(delete(RUTA + "/11").header("X-Org-Id", "3").header("X-Plataforma", "true"))
                 .andExpect(status().isMethodNotAllowed());
     }
 
