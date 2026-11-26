@@ -574,6 +574,70 @@ SELECT prueba.comprobar('H4: el estado del aceite de la moto 34 ya no aparece pa
   $q$SELECT count(*) = 0 FROM flota.v_estado_aceite WHERE vehiculo_id=34$q$);
 RESET ROLE;
 
+-- ── 014: cooperativa y agencia ─────────────────────────────────────────
+-- Una cooperativa es una organización de tipo 'cliente'; solo ellas tienen agencias.
+-- (como superusuario: el control no depende del rol de quien escribe)
+SELECT prueba.probar('agencia: SERLOGIN no es una cooperativa y no tiene agencias', 'rechaza',
+  $q$INSERT INTO flota.agencia(org_id,nombre) VALUES (3,'Oficina')$q$, 'cooperativa cliente');
+SELECT prueba.probar('agencia: una organización que no existe', 'rechaza',
+  $q$INSERT INTO flota.agencia(org_id,nombre) VALUES (999,'Fantasma')$q$, 'cooperativa cliente');
+SELECT prueba.probar('agencia: una cooperativa cliente sí puede', 'acepta',
+  $q$INSERT INTO flota.agencia(org_id,nombre) VALUES (2,'Bahía')$q$);
+SELECT prueba.probar('agencia: pasar una agencia a SERLOGIN', 'rechaza',
+  $q$UPDATE flota.agencia SET org_id=3 WHERE agencia_id=1$q$, 'cooperativa cliente');
+SELECT prueba.probar('agencia: renombrar y desactivar', 'acepta',
+  $q$UPDATE flota.agencia SET nombre='Matriz Norte', activo=false WHERE agencia_id=1$q$);
+
+-- registry.v_cooperativa: solo las organizaciones 'cliente' (sin SERLOGIN ni Segurimax)
+INSERT INTO registry.organizacion(org_id,slug,nombre,tipo,estado) VALUES
+  (4,'segurimax','Segurimax','segurimax','activa'),
+  (5,'vieja','Coop Vieja','cliente','baja');
+SET ROLE serlogin_app;
+SELECT set_config('app.org_id','3',true);
+SELECT prueba.comprobar('cooperativa: SERLOGIN ve las cooperativas cliente, sin él ni Segurimax',
+  $q$SELECT count(*) = 3 AND bool_and(org_id IN (1,2,5)) AND bool_or(estado = 'baja') FROM registry.v_cooperativa$q$);
+SELECT set_config('app.org_id','1',true);
+SELECT prueba.comprobar('cooperativa: una cooperativa se ve solo a sí misma',
+  $q$SELECT count(*) = 1 AND min(org_id) = 1 AND min(nombre) = 'Cooperativa A' FROM registry.v_cooperativa$q$);
+RESET ROLE;
+
+-- una cooperativa dada de baja en la réplica no bloquea el trabajo con sus agencias existentes
+SELECT prueba.probar('agencia: una agencia de una cooperativa dada de baja se sigue pudiendo editar', 'acepta',
+  $q$UPDATE registry.organizacion SET deleted_at = now() WHERE org_id = 2;
+     UPDATE flota.agencia SET activo = false WHERE org_id = 2$q$);
+SELECT prueba.probar('agencia: no se crean agencias nuevas en una cooperativa dada de baja', 'rechaza',
+  $q$INSERT INTO flota.agencia(org_id,nombre) VALUES (2,'Otra')$q$, 'cooperativa cliente');
+
+-- Alta y estados de una cooperativa: nace en central (de ahí viene su org_id) y aquí solo se registra la réplica.
+-- La escribe únicamente la plataforma. Activa <-> suspendida; la baja es el estado 'baja' con su fecha (libera el slug).
+SET ROLE serlogin_app;
+SELECT set_config('app.org_id','3',true);
+SELECT prueba.probar('cooperativa: SERLOGIN registra una cooperativa nueva', 'acepta',
+  $q$INSERT INTO registry.organizacion(org_id,slug,nombre,tipo,estado) VALUES (6,'nueva','Coop Nueva','cliente','activa')$q$);
+SELECT prueba.comprobar('cooperativa: la nueva aparece en la vista',
+  $q$SELECT count(*) = 1 FROM registry.v_cooperativa WHERE org_id = 6 AND estado = 'activa'$q$);
+SELECT prueba.probar('cooperativa: el slug no se repite entre las activas', 'rechaza',
+  $q$INSERT INTO registry.organizacion(org_id,slug,nombre,tipo,estado) VALUES (7,'nueva','Otra','cliente','activa')$q$, 'uq_registry_org_slug');
+SELECT prueba.probar('cooperativa: el org_id no se repite', 'rechaza',
+  $q$INSERT INTO registry.organizacion(org_id,slug,nombre,tipo,estado) VALUES (6,'otro-slug','Otra','cliente','activa')$q$, 'organizacion_pkey');
+SELECT prueba.probar('cooperativa: tipo fuera del catálogo', 'rechaza',
+  $q$INSERT INTO registry.organizacion(org_id,slug,nombre,tipo,estado) VALUES (7,'rara','Rara','agencia','activa')$q$, 'ck_registry_org_tipo');
+SELECT prueba.probar('cooperativa: suspender y reactivar', 'acepta',
+  $q$UPDATE registry.organizacion SET estado = 'suspendida' WHERE org_id = 6;
+     UPDATE registry.organizacion SET estado = 'activa' WHERE org_id = 6$q$);
+SELECT prueba.probar('cooperativa: dar de baja (estado y fecha)', 'acepta',
+  $q$UPDATE registry.organizacion SET estado = 'baja', deleted_at = now() WHERE org_id = 6$q$);
+SELECT prueba.comprobar('cooperativa: la dada de baja sale de la vista',
+  $q$SELECT count(*) = 0 FROM registry.v_cooperativa WHERE org_id = 6$q$);
+SELECT prueba.probar('cooperativa: la baja libera el slug', 'acepta',
+  $q$INSERT INTO registry.organizacion(org_id,slug,nombre,tipo,estado) VALUES (7,'nueva','Coop Nueva 2','cliente','activa')$q$);
+SELECT set_config('app.org_id','1',true);
+SELECT prueba.probar('cooperativa: una cooperativa no puede registrar otra', 'rechaza',
+  $q$INSERT INTO registry.organizacion(org_id,slug,nombre,tipo,estado) VALUES (8,'hack','Hack','cliente','activa')$q$, 'row-level security');
+SELECT prueba.comprobar('cooperativa: una cooperativa no puede suspender a otra',
+  $q$WITH u AS (UPDATE registry.organizacion SET estado = 'suspendida' WHERE org_id = 7 RETURNING 1) SELECT (SELECT count(*) FROM u) = 0$q$);
+RESET ROLE;
+
 -- ── resultado ──────────────────────────────────────────────────────────
 \o
 SELECT CASE split_part(l, E'\t', 1) WHEN 'ok' THEN '  ok     ' ELSE '  FALLA  ' END

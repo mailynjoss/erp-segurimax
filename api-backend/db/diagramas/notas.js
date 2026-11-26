@@ -10,10 +10,10 @@ module.exports = {
 /* ── REGISTRY ─────────────────────────────────────────────────────── */
 
 'registry.organizacion': {
-  note: 'Réplica de central.organizacion, que vive en la base compartida serlogin_central. Está aquí para que el resto pueda apuntarle con claves foráneas (entre bases no hay FK) y para que RLS sepa quién es la plataforma. La escribe el backend al sincronizar, no la aplicación.',
+  note: 'Réplica de central.organizacion, que vive en la base compartida serlogin_central. Está aquí para que el resto pueda apuntarle con claves foráneas (entre bases no hay FK) y para que RLS sepa quién es la plataforma. La escribe el backend al sincronizar, no la aplicación. Una cooperativa nueva nace en central (de ahí su org_id) y aquí solo se registra la réplica, siempre con la plataforma: activa ↔ suspendida, y la baja es estado baja con deleted_at (libera el slug).',
   cols: {
     org_id: 'El mismo id que en la base central. No se genera aquí.',
-    tipo: "serlogin = la plataforma, ve todo. cliente = cada cooperativa.",
+    tipo: "serlogin = la plataforma, ve todo. cliente = cada cooperativa (Calceta, Chone, 15 de Abril…): la vista registry.v_cooperativa las lista, sin SERLOGIN ni Segurimax.",
     sincronizado_en: 'Cuándo se copió por última vez desde central.',
   }},
 'registry.usuario': {
@@ -254,7 +254,7 @@ module.exports = {
 'flota.capacitacion': {
   note: 'Charlas de conducción defensiva y seguridad vial. Se dictan en una agencia de la cooperativa, por eso apunta a flota.agencia.' },
 'flota.agencia': {
-  note: 'Agencias de la cooperativa (Matriz, Manta, Bahía…). La cooperativa es la organización (tenant), así que sus agencias cuelgan de org_id. clientes.cliente_agencia queda para la facturación de SERLOGIN.' },
+  note: 'Agencias de la cooperativa (Matriz, Manta, Bahía…). La cooperativa es la organización (tenant), así que sus agencias cuelgan de org_id. Solo una cooperativa cliente tiene agencias (trigger agencia_en_cooperativa): SERLOGIN no es una cooperativa y, para crearlas, indica en cuál. clientes.cliente_agencia queda para la facturación de SERLOGIN.' },
 'flota.vehiculo_org': {
   note: 'Organizaciones que han tenido la moto. Es el anclaje de las llaves compuestas (org_id, vehiculo_id) de las tablas hijas: un hecho solo puede ser de una organización que tuvo la moto, y trasladarla no reescribe la historia.' },
 'flota.vehiculo_propiedad': {
