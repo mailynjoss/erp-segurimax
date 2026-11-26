@@ -19,8 +19,10 @@
 --     de esa organización, y en un período cerrado solo escribe SERLOGIN. Vistas
 --     flota.v_historial_tecnico_vehiculo (con las novedades abiertas) y flota.v_vehiculo_anterior;
 --     el aceite y las llantas se calculan con la historia completa de la moto.
---     Migraciones para bases ya creadas: db/migrations/012_flota_traslados.sql y
---     013_flota_traslados_correcciones.sql
+--   * Cooperativa = organización de tipo 'cliente' (registry.v_cooperativa). Las agencias solo se crean
+--     en una cooperativa (trigger agencia_en_cooperativa): SERLOGIN indica en cuál.
+--     Migraciones para bases ya creadas: db/migrations/012_flota_traslados.sql,
+--     013_flota_traslados_correcciones.sql y 014_cooperativa_y_agencia.sql
 -- Cambios 3.1 -> 3.2 (órdenes de trabajo como dominio propio):
 --   * Esquema nuevo `ordenes`: orden_trabajo y ot_detalle salen de `inventario`.
 --     Mismas columnas, restricciones y triggers; solo cambia el esquema. Las FK a flota
@@ -161,6 +163,14 @@ CREATE TABLE registry.organizacion (
     sincronizado_en TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX uq_registry_org_slug ON registry.organizacion(slug) WHERE deleted_at IS NULL;
+
+-- Las cooperativas (Calceta, Chone, 15 de Abril…): organizaciones de tipo 'cliente'. Una sola definición para la
+-- API y los reportes; sin SERLOGIN ni Segurimax. security_invoker: la política de organizacion se aplica sola
+-- (una cooperativa se ve a sí misma; SERLOGIN las ve todas).
+CREATE VIEW registry.v_cooperativa WITH (security_invoker = true) AS
+SELECT org_id, slug, nombre, estado
+FROM registry.organizacion
+WHERE tipo = 'cliente' AND deleted_at IS NULL;
 
 CREATE TABLE registry.usuario (
     usuario_id      BIGINT PRIMARY KEY,   -- = central.usuario.usuario_id
@@ -2082,6 +2092,26 @@ CREATE TABLE flota.agencia (
 CREATE INDEX ix_flota_agencia_org ON flota.agencia(org_id);
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON flota.agencia
     FOR EACH ROW EXECUTE FUNCTION public.trg_set_updated_at();
+
+-- Solo una cooperativa cliente tiene agencias: SERLOGIN no es una cooperativa. SECURITY DEFINER: lee
+-- registry.organizacion sin quedar atrapada en su RLS (el control debe ser el mismo para todos); su dueño debe
+-- ser superusuario o BYPASSRLS, como app.es_plataforma().
+CREATE OR REPLACE FUNCTION flota.trg_agencia_en_cooperativa() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    -- Un cambio que no toca la cooperativa (nombre, dirección, activo) no se vuelve a validar.
+    IF TG_OP = 'UPDATE' AND NEW.org_id = OLD.org_id THEN
+        RETURN NEW;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM registry.organizacion
+                   WHERE org_id = NEW.org_id AND tipo = 'cliente' AND deleted_at IS NULL) THEN
+        RAISE EXCEPTION 'Las agencias son de una cooperativa cliente: la organización % no lo es', NEW.org_id;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER agencia_en_cooperativa BEFORE INSERT OR UPDATE OF org_id ON flota.agencia
+    FOR EACH ROW EXECUTE FUNCTION flota.trg_agencia_en_cooperativa();
 
 CREATE TABLE flota.capacitacion (
     cap_id             BIGSERIAL PRIMARY KEY,
