@@ -29,6 +29,11 @@ public class AgenciaInvalidException extends ValidationException {
         return new AgenciaInvalidException("La longitud debe estar entre -180 y 180; valor recibido: " + valor);
     }
 
+    // Lo que rechaza un trigger de la base (p. ej. "las agencias son de una cooperativa cliente").
+    public static AgenciaInvalidException reglaDeLaBase(String mensaje) {
+        return new AgenciaInvalidException(mensaje);
+    }
+
     public static AgenciaInvalidException alreadyActive() {
         return new AgenciaInvalidException("La agencia ya está activa");
     }
