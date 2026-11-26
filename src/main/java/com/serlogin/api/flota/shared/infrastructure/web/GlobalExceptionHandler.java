@@ -1,6 +1,7 @@
 package com.serlogin.api.flota.shared.infrastructure.web;
 
 import com.serlogin.api.flota.shared.domain.exceptions.ConflictException;
+import com.serlogin.api.flota.shared.domain.exceptions.ForbiddenException;
 import com.serlogin.api.flota.shared.domain.exceptions.NotFoundException;
 import com.serlogin.api.flota.shared.domain.exceptions.UnauthorizedException;
 import com.serlogin.api.flota.shared.domain.exceptions.ValidationException;
@@ -28,6 +29,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ConflictException.class)
     public ProblemDetail handleConflict(ConflictException exception) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
+    }
+
+    @ExceptionHandler(ForbiddenException.class)
+    public ProblemDetail handleForbidden(ForbiddenException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, exception.getMessage());
     }
 
     @ExceptionHandler(UnauthorizedException.class)

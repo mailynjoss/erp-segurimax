@@ -1,5 +1,6 @@
 package com.serlogin.api.flota.shared.application;
 
+import com.serlogin.api.flota.shared.domain.exceptions.ForbiddenException;
 import com.serlogin.api.flota.shared.domain.exceptions.ValidationException;
 
 /**
@@ -37,6 +38,13 @@ public record Contexto(long orgId, boolean plataforma, Long usuarioId) {
     /** ¿Puede este contexto ver un registro de esa organización? */
     public boolean puedeVer(long orgIdDelRegistro) {
         return plataforma || orgId == orgIdDelRegistro;
+    }
+
+    /** Lanza ForbiddenException (403) si quien actúa no es SERLOGIN. Ej.: exigirPlataforma("registrar una cooperativa"). */
+    public void exigirPlataforma(String accion) {
+        if (!plataforma) {
+            throw ForbiddenException.soloPlataforma(accion);
+        }
     }
 
     /**
