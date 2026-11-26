@@ -166,7 +166,7 @@ Formato: `columna tipo [PK] [NN] [UQ] [→ esquema.tabla] [GENERADA]`. NN = NOT 
 ### registry
 
 ```text
-registry.organizacion — Réplica de central.organizacion, que vive en la base compartida serlogin_central. Está aquí para que el resto pueda apuntarle con claves foráneas (entre bases no hay FK) y para que RLS sepa quién es la plataforma. La escribe el backend al sincronizar, no la aplicación.
+registry.organizacion — Réplica de central.organizacion, que vive en la base compartida serlogin_central. Está aquí para que el resto pueda apuntarle con claves foráneas (entre bases no hay FK) y para que RLS sepa quién es la plataforma. La escribe el backend al sincronizar, no la aplicación. Una cooperativa nueva nace en central (de ahí su org_id) y aquí solo se registra la réplica, siempre con la plataforma: activa ↔ suspendida, y la baja es estado baja con deleted_at (libera el slug).
   org_id bigint PK
   slug citext NN UQ
   nombre text NN
@@ -664,7 +664,7 @@ inventario.stock — Saldo actual por producto y bodega. Es un espejo del últim
 ### flota
 
 ```text
-flota.agencia — Agencias de la cooperativa (Matriz, Manta, Bahía…). La cooperativa es la organización (tenant), así que sus agencias cuelgan de org_id. clientes.cliente_agencia queda para la facturación de SERLOGIN.
+flota.agencia — Agencias de la cooperativa (Matriz, Manta, Bahía…). La cooperativa es la organización (tenant), así que sus agencias cuelgan de org_id. Solo una cooperativa cliente tiene agencias (trigger agencia_en_cooperativa): SERLOGIN no es una cooperativa y, para crearlas, indica en cuál. clientes.cliente_agencia queda para la facturación de SERLOGIN.
   agencia_id bigint PK UQ
   org_id bigint NN UQ → registry.organizacion
   nombre text NN UQ
@@ -1364,6 +1364,7 @@ comercial.factura_serlogin | factura_numero | trg_factura_numero
 comercial.pago | auditar | trg_auditar
 comercial.pago | pago_saldo | trg_pago_saldo
 comercial.suscripcion | auditar | trg_auditar
+flota.agencia | agencia_en_cooperativa | trg_agencia_en_cooperativa
 flota.alerta_rastreo | en_propiedad | trg_en_propiedad
 flota.alerta_rastreo | en_propiedad_upd | trg_en_propiedad
 flota.asignacion_vehiculo | asignacion_activos | trg_asignacion_activos
