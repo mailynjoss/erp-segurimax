@@ -108,6 +108,7 @@ Función `flota.trasladar_vehiculo(vehiculo, org_destino, fecha, motivo)`: solo 
 11. Un hecho nuevo (orden, lectura, novedad, mantenimiento, asignación, evento…) debe caer dentro de un período en que su organización tenía la moto. Lo mismo al cambiar su fecha, su moto o su organización. En un período ya cerrado solo escribe SERLOGIN.
 12. Los eventos de la moto no se editan ni se borran.
 13. Una cooperativa es una organización de tipo `cliente` (Calceta, Chone, 15 de Abril…): `registry.v_cooperativa` las lista, sin SERLOGIN ni Segurimax. Solo ellas tienen agencias (trigger `agencia_en_cooperativa`): SERLOGIN no es una cooperativa y, para crear una agencia, indica en cuál. Las agencias, vehículos y conductores cuelgan de la cooperativa, nunca de SERLOGIN.
+14. Una cooperativa nueva nace en `central` (de ahí viene su `org_id`, su RUC y su uuid); en el ERP solo se registra la réplica `registry.organizacion` (`org_id`, `slug`, `nombre`, tipo `cliente`), y únicamente con la plataforma (seguridad por fila). El `org_id` y el `slug` no se repiten entre las activas. Estados: activa ↔ suspendida; la baja es definitiva y se guarda como estado `baja` con `deleted_at` (libera el slug y la saca de `registry.v_cooperativa`).
 
 ## 4. Nota
 La migración `004_flota.sql` es una versión simple antigua (otro modelo, estados distintos). Este documento describe la v3.3 del DDL completo; las bases creadas con 3.2 se actualizan con `db/migrations/012_flota_traslados.sql`, `013_flota_traslados_correcciones.sql` y `014_cooperativa_y_agencia.sql`.
