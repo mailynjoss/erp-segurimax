@@ -1,5 +1,7 @@
 package com.serlogin.api.flota.shared.application;
 
+import com.serlogin.api.flota.shared.domain.exceptions.ValidationException;
+
 /**
  * Quién actúa y en nombre de qué cooperativa (tenant). Sale de la autenticación, nunca del cuerpo de la
  * petición. La base lo aplica con RLS (app.org_id y app.usuario_id); los adaptadores en memoria lo imitan.
@@ -35,5 +37,21 @@ public record Contexto(long orgId, boolean plataforma, Long usuarioId) {
     /** ¿Puede este contexto ver un registro de esa organización? */
     public boolean puedeVer(long orgIdDelRegistro) {
         return plataforma || orgId == orgIdDelRegistro;
+    }
+
+    /**
+     * Cooperativa sobre la que se actúa al crear o al listar los registros de una cooperativa. Una cooperativa
+     * actúa solo sobre la suya: cualquier otro valor se ignora. SERLOGIN no es una cooperativa y da el servicio
+     * a varias (Calceta, Chone, 15 de Abril…): tiene que indicar cuál, y si no lo hace se rechaza. Que el valor
+     * sea válido y que la cooperativa exista lo comprueban el dominio y la base.
+     */
+    public long orgObjetivo(Long solicitada) {
+        if (!plataforma) {
+            return orgId;
+        }
+        if (solicitada == null) {
+            throw ValidationException.required("cooperativa de destino");
+        }
+        return solicitada;
     }
 }
