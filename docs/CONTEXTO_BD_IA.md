@@ -874,7 +874,7 @@ flota.tipo_vehiculo — Catálogo: moto, auto, camioneta, camión, bus. Existe d
   categoria text NN
   activo boolean NN
 
-flota.traslado_vehiculo — El trámite de pasar una moto de una cooperativa a otra. Solo lo escribe flota.trasladar_vehiculo(), que ejecuta SERLOGIN: cierra la asignación, cierra y abre el período, cambia la dueña y registra el evento. Lo ven las dos partes.
+flota.traslado_vehiculo — El trámite de pasar una moto de una cooperativa a otra. Solo lo escribe flota.trasladar_vehiculo(), que ejecuta SERLOGIN: cierra la asignación, cierra y abre el período, cambia la dueña y registra el evento. Lo ven las dos partes. La moto nace como stock de SERLOGIN y se traslada a la cooperativa; el destino es una cooperativa cliente o SERLOGIN (devolver al stock).
   traslado_id bigint PK
   vehiculo_id bigint NN → flota.vehiculo
   org_origen_id bigint NN → registry.organizacion
@@ -922,7 +922,7 @@ flota.vehiculo_documento — Matrícula, revisión técnica, SOAT, póliza. El t
   created_at timestamptz NN
   updated_at timestamptz NN
 
-flota.vehiculo_evento — Bitácora de la moto: baja, retiro a taller, reemplazo, traslado. Reemplaza el CSV de movimientos de flota. Solo se agregan; corregir es agregar otro evento.
+flota.vehiculo_evento — Bitácora de la moto: baja, retiro a taller, reemplazo, traslado. Reemplaza el CSV de movimientos de flota. Solo se agregan; corregir es agregar otro evento. El evento traslado lleva su traslado_id (y ningún otro tipo lo lleva); la baja de una moto escribe su evento baja sola (trigger baja_evento).
   evento_id bigint PK
   org_id bigint NN → registry.organizacion
   vehiculo_id bigint NN
@@ -1164,6 +1164,7 @@ flota.vehiculo: cilindraje > 0
 flota.vehiculo.estado: operativo | taller | no_operativa | baja
 flota.vehiculo: km_actuales >= 0
 flota.vehiculo_documento: (emitido_en IS NULL) OR (vencimiento IS NULL) OR (vencimiento >= emitido_en)
+flota.vehiculo_evento: (tipo = 'traslado') = (traslado_id IS NOT NULL)
 flota.vehiculo_evento: btrim(fuente) <> ''
 flota.vehiculo_evento: btrim(motivo) <> ''
 flota.vehiculo_evento.tipo: baja | retiro_taller | reemplazo | traslado
@@ -1388,6 +1389,7 @@ flota.odometro | en_propiedad_upd | trg_en_propiedad
 flota.odometro | odometro_km | trg_odometro_km
 flota.traslado_vehiculo | auditar | trg_auditar
 flota.vehiculo | auditar | trg_auditar
+flota.vehiculo | baja_evento | trg_vehiculo_baja_evento
 flota.vehiculo | org_fijo | trg_vehiculo_org_fijo
 flota.vehiculo | propiedad_inicial | trg_vehiculo_propiedad_inicial
 flota.vehiculo | vehiculo_km | trg_vehiculo_km
