@@ -442,11 +442,11 @@ SELECT prueba.probar('agencia: asignar una moto de A a una agencia de B', 'recha
 SELECT prueba.probar('agencia: el mismo nombre dos veces en la cooperativa', 'rechaza',
   $q$INSERT INTO flota.agencia(org_id,nombre) VALUES (1,'Matriz')$q$, 'uq_flota_agencia_nombre');
 SELECT prueba.probar('evento: retiro a taller', 'acepta',
-  $q$INSERT INTO flota.vehiculo_evento(evento_id,org_id,vehiculo_id,tipo,fecha,motivo,fuente) VALUES (1,1,30,'retiro_taller',current_date-8,'Cadena','acta')$q$);
+  $q$INSERT INTO flota.vehiculo_evento(org_id,vehiculo_id,tipo,fecha,motivo,fuente) VALUES (1,30,'retiro_taller',current_date-8,'Cadena','acta')$q$);
 SELECT prueba.probar('evento: tipo fuera del catálogo', 'rechaza',
   $q$INSERT INTO flota.vehiculo_evento(org_id,vehiculo_id,tipo,fecha,motivo,fuente) VALUES (1,30,'robo',current_date,'x','acta')$q$, 'ck_vehiculo_evento_tipo');
 SELECT prueba.probar('evento: no se modifica', 'rechaza',
-  $q$UPDATE flota.vehiculo_evento SET motivo='otro' WHERE evento_id=1$q$, 'no se modifican');
+  $q$UPDATE flota.vehiculo_evento SET motivo='otro' WHERE vehiculo_id=30 AND tipo='retiro_taller'$q$, 'no se modifican');
 
 -- traslado: solo SERLOGIN, con motivo, sin órdenes abiertas, sin pisar registros de la cooperativa de origen
 SELECT prueba.probar('traslado: una cooperativa no puede trasladar', 'rechaza',
@@ -637,6 +637,47 @@ SELECT prueba.probar('cooperativa: una cooperativa no puede registrar otra', 're
 SELECT prueba.comprobar('cooperativa: una cooperativa no puede suspender a otra',
   $q$WITH u AS (UPDATE registry.organizacion SET estado = 'suspendida' WHERE org_id = 7 RETURNING 1) SELECT (SELECT count(*) FROM u) = 0$q$);
 RESET ROLE;
+
+-- ── 015: traslado y bitácora ───────────────────────────────────────────
+-- La moto nace como stock de SERLOGIN (org 3) y se traslada a la cooperativa. Como SERLOGIN, sin RLS.
+SELECT set_config('app.org_id','3',true), set_config('app.usuario_id','10',true);
+INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa,km_actuales) VALUES
+  (40,3,1,'STK-040',0), (41,1,1,'BAJ-041',10), (42,1,1,'BAJ-042',10), (43,1,1,'DEV-043',10);
+
+-- B1: el evento 'traslado' lleva su traslado_id y ningún otro tipo lo lleva
+SELECT prueba.probar('evento: un traslado sin su traslado_id', 'rechaza',
+  $q$INSERT INTO flota.vehiculo_evento(org_id,vehiculo_id,tipo,fecha,motivo,fuente) VALUES (3,40,'traslado',current_date,'x','acta')$q$, 'ck_vehiculo_evento_traslado');
+SELECT prueba.probar('evento: un traslado_id en otro tipo de evento', 'rechaza',
+  $q$INSERT INTO flota.vehiculo_evento(org_id,vehiculo_id,tipo,fecha,motivo,fuente,traslado_id)
+     VALUES (3,40,'retiro_taller',current_date,'x','acta',(SELECT min(traslado_id) FROM flota.traslado_vehiculo))$q$, 'ck_vehiculo_evento_traslado');
+
+-- B2: el destino es una cooperativa cliente o SERLOGIN
+SELECT prueba.probar('traslado: a Segurimax (no es cooperativa ni SERLOGIN)', 'rechaza',
+  $q$SELECT flota.trasladar_vehiculo(40, 4, current_date, 'Prueba')$q$, 'ni SERLOGIN');
+SELECT prueba.probar('traslado: del stock de SERLOGIN a una cooperativa', 'acepta',
+  $q$SELECT flota.trasladar_vehiculo(40, 1, current_date, 'Entrega a la cooperativa')$q$);
+SELECT prueba.comprobar('traslado: la moto 40 es de la cooperativa y el período de SERLOGIN quedó cerrado',
+  $q$SELECT (SELECT org_id FROM flota.vehiculo WHERE vehiculo_id = 40) = 1
+        AND (SELECT hasta FROM flota.vehiculo_propiedad WHERE vehiculo_id = 40 AND org_id = 3) = current_date
+        AND (SELECT count(*) FROM flota.vehiculo_evento WHERE vehiculo_id = 40 AND tipo = 'traslado' AND org_id = 1) = 1$q$);
+SELECT prueba.probar('traslado: devolver una moto de la cooperativa al stock de SERLOGIN', 'acepta',
+  $q$SELECT flota.trasladar_vehiculo(43, 3, current_date, 'Devolución al stock')$q$);
+SELECT prueba.comprobar('traslado: la moto 43 volvió a SERLOGIN',
+  $q$SELECT org_id = 3 FROM flota.vehiculo WHERE vehiculo_id = 43$q$);
+
+-- B3: la baja deja su evento
+SELECT set_config('app.org_id','1',true);
+SELECT set_config('flota.motivo_baja','Vendida a un particular',true);
+SELECT prueba.probar('baja: la moto 41 con motivo declarado', 'acepta',
+  $q$UPDATE flota.vehiculo SET estado = 'baja', deleted_at = now() WHERE vehiculo_id = 41$q$);
+SELECT prueba.comprobar('baja: queda el evento con el motivo, la fuente y quien la dio',
+  $q$SELECT count(*) = 1 AND bool_and(motivo = 'Vendida a un particular' AND fuente = 'sistema' AND org_id = 1 AND created_by = 10)
+     FROM flota.vehiculo_evento WHERE vehiculo_id = 41 AND tipo = 'baja'$q$);
+SELECT set_config('flota.motivo_baja','',true);
+SELECT prueba.probar('baja: la moto 42 sin motivo', 'acepta',
+  $q$UPDATE flota.vehiculo SET estado = 'baja', deleted_at = now() WHERE vehiculo_id = 42$q$);
+SELECT prueba.comprobar('baja: sin motivo declarado queda el motivo por defecto',
+  $q$SELECT count(*) = 1 AND bool_and(motivo = 'Baja del vehículo') FROM flota.vehiculo_evento WHERE vehiculo_id = 42 AND tipo = 'baja'$q$);
 
 -- ── resultado ──────────────────────────────────────────────────────────
 \o

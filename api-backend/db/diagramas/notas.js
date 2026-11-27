@@ -264,10 +264,10 @@ module.exports = {
     hasta: 'Exclusivo: primer día que ya no es suya. NULL = período vigente.',
   }},
 'flota.traslado_vehiculo': {
-  note: 'El trámite de pasar una moto de una cooperativa a otra. Solo lo escribe flota.trasladar_vehiculo(), que ejecuta SERLOGIN: cierra la asignación, cierra y abre el período, cambia la dueña y registra el evento. Lo ven las dos partes.',
+  note: 'El trámite de pasar una moto de una cooperativa a otra. Solo lo escribe flota.trasladar_vehiculo(), que ejecuta SERLOGIN: cierra la asignación, cierra y abre el período, cambia la dueña y registra el evento. Lo ven las dos partes. La moto nace como stock de SERLOGIN y se traslada a la cooperativa; el destino es una cooperativa cliente o SERLOGIN (devolver al stock).',
   cols: { km_al_traslado: 'Kilometraje de la moto al momento del traslado.' }},
 'flota.vehiculo_evento': {
-  note: 'Bitácora de la moto: baja, retiro a taller, reemplazo, traslado. Reemplaza el CSV de movimientos de flota. Solo se agregan; corregir es agregar otro evento.',
+  note: 'Bitácora de la moto: baja, retiro a taller, reemplazo, traslado. Reemplaza el CSV de movimientos de flota. Solo se agregan; corregir es agregar otro evento. El evento traslado lleva su traslado_id (y ningún otro tipo lo lleva); la baja de una moto escribe su evento baja sola (trigger baja_evento).',
   cols: { fuente: 'De dónde salió el dato: acta, llamada, panel, sistema…' }},
 'flota.capacitacion_asistente': {
   note: 'Quién fue y qué nota sacó. conductor_id es opcional porque asiste gente que no es de la flota.',
