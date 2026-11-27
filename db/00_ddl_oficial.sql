@@ -21,8 +21,10 @@
 --     el aceite y las llantas se calculan con la historia completa de la moto.
 --   * Cooperativa = organización de tipo 'cliente' (registry.v_cooperativa). Las agencias solo se crean
 --     en una cooperativa (trigger agencia_en_cooperativa): SERLOGIN indica en cuál.
+--   * Traslado y bitácora (015): el evento 'traslado' lleva su traslado_id y ningún otro tipo lo lleva; la baja de
+--     una moto escribe su evento 'baja' (trigger baja_evento); el destino de un traslado es una cooperativa o SERLOGIN.
 --     Migraciones para bases ya creadas: db/migrations/012_flota_traslados.sql,
---     013_flota_traslados_correcciones.sql y 014_cooperativa_y_agencia.sql
+--     013_flota_traslados_correcciones.sql, 014_cooperativa_y_agencia.sql y 015_traslado_y_bitacora.sql
 -- Cambios 3.1 -> 3.2 (órdenes de trabajo como dominio propio):
 --   * Esquema nuevo `ordenes`: orden_trabajo y ot_detalle salen de `inventario`.
 --     Mismas columnas, restricciones y triggers; solo cambia el esquema. Las FK a flota
@@ -1959,6 +1961,29 @@ $$;
 CREATE TRIGGER inmutable BEFORE UPDATE OR DELETE ON flota.vehiculo_evento
     FOR EACH ROW EXECUTE FUNCTION flota.trg_evento_inmutable();
 
+-- Un evento 'traslado' es el que escribe flota.trasladar_vehiculo(): lleva su traslado_id, y ningún otro tipo lo lleva.
+ALTER TABLE flota.vehiculo_evento ADD CONSTRAINT ck_vehiculo_evento_traslado
+    CHECK ((tipo = 'traslado') = (traslado_id IS NOT NULL));
+
+-- La baja de una moto deja su evento 'baja' en la bitácora. El motivo es opcional: quien da la baja puede declararlo
+-- con set_config('flota.motivo_baja', '...', true) en su transacción; si no, queda "Baja del vehículo".
+CREATE OR REPLACE FUNCTION flota.trg_vehiculo_baja_evento() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE v_motivo text := nullif(btrim(coalesce(current_setting('flota.motivo_baja', true), '')), '');
+BEGIN
+    IF NEW.estado = 'baja' AND OLD.estado IS DISTINCT FROM 'baja'
+       AND NOT EXISTS (SELECT 1 FROM flota.vehiculo_evento WHERE vehiculo_id = NEW.vehiculo_id AND tipo = 'baja') THEN
+        INSERT INTO flota.vehiculo_evento(org_id, vehiculo_id, tipo, fecha, motivo, fuente, created_by)
+        VALUES (NEW.org_id, NEW.vehiculo_id, 'baja',
+                coalesce((NEW.deleted_at AT TIME ZONE 'America/Guayaquil')::date, current_date),
+                coalesce(v_motivo, 'Baja del vehículo'), 'sistema', app.usuario_actual());
+    END IF;
+    RETURN NULL;
+END;
+$$;
+CREATE TRIGGER baja_evento AFTER UPDATE OF estado ON flota.vehiculo
+    FOR EACH ROW EXECUTE FUNCTION flota.trg_vehiculo_baja_evento();
+
 -- Comprobación reutilizable: el vehículo y el conductor de un registro deben estar operativos.
 CREATE OR REPLACE FUNCTION flota.exigir_activos(p_vehiculo bigint, p_conductor bigint, p_exigir_licencia boolean DEFAULT false)
 RETURNS void LANGUAGE plpgsql STABLE AS $$
@@ -2912,8 +2937,10 @@ BEGIN
     IF NOT FOUND THEN RAISE EXCEPTION 'El vehículo % no existe', p_vehiculo; END IF;
     IF v.deleted_at IS NOT NULL THEN RAISE EXCEPTION 'El vehículo % está dado de baja y no se traslada', v.placa; END IF;
     IF v.org_id = p_org_destino THEN RAISE EXCEPTION 'El vehículo % ya pertenece a esa organización', v.placa; END IF;
-    IF NOT EXISTS (SELECT 1 FROM registry.organizacion WHERE org_id = p_org_destino AND estado = 'activa' AND deleted_at IS NULL) THEN
-        RAISE EXCEPTION 'La organización destino % no existe o no está activa', p_org_destino;
+    -- el destino es una cooperativa cliente o SERLOGIN (devolver la moto a su stock); no otras organizaciones
+    IF NOT EXISTS (SELECT 1 FROM registry.organizacion WHERE org_id = p_org_destino AND estado = 'activa'
+                   AND deleted_at IS NULL AND tipo IN ('cliente','serlogin')) THEN
+        RAISE EXCEPTION 'La organización destino % no existe, no está activa o no es una cooperativa ni SERLOGIN', p_org_destino;
     END IF;
     IF EXISTS (SELECT 1 FROM ordenes.orden_trabajo WHERE vehiculo_id = p_vehiculo AND estado IN ('abierta','en_proceso')) THEN
         RAISE EXCEPTION 'El vehículo % tiene una orden de trabajo abierta; ciérrela antes de trasladarlo', v.placa;
