@@ -16,11 +16,11 @@ facturación electrónica SRI (`clientes`).
 
 - PostgreSQL 16, zona horaria `America/Guayaquil`. Local: contenedor Docker `serlogin_db` (`api-backend/docker-compose.yml`) con **dos bases**:
   - **`serlogin_central`** (identidad, COMPARTIDA por varios sistemas): esquemas `central` (organizacion, usuario, credencial, dispositivo, modulo, accion, permiso, rol, rol_permiso, usuario_rol, parametro_config, usuario_evento, audit_log) y `oauth`. DDL: `api-backend/db/central/ddl_central.sql`; RLS y funciones de login: `api-backend/db/central/rls_central.sql`.
-  - **`serlogin_erp`** (negocio, v3.2): esquemas `registry` (réplica de organizacion y usuario), `comun` (archivo, notificacion, configuracion_alerta, audit_log, secuencia), `comercial` (plan, plan_modulo, suscripcion, factura_serlogin, factura_detalle, pago), `clientes`, `inventario`, `flota`, `ordenes` (orden_trabajo, ot_detalle; v3.2), `incidentes`. DDL: `api-backend/db/ddl_completo.sql`; RLS: `api-backend/db/rls.sql`.
+  - **`serlogin_erp`** (negocio, v3.3): esquemas `registry` (réplica de organizacion y usuario), `comun` (archivo, notificacion, configuracion_alerta, audit_log, secuencia), `comercial` (plan, plan_modulo, suscripcion, factura_serlogin, factura_detalle, pago), `clientes`, `inventario`, `flota`, `ordenes` (orden_trabajo, ot_detalle; v3.2), `incidentes`. DDL: `api-backend/db/ddl_completo.sql`; RLS: `api-backend/db/rls.sql`.
 - **Entre bases no hay FK.** El negocio apunta a `registry.organizacion` / `registry.usuario`, réplicas con los MISMOS ids que central. El backend las escribe (con contexto de plataforma) en la misma operación que crea o modifica el dato en central; `app.replica_organizacion(id)` y `app.replica_usuario(id)` en central devuelven lo que hay que copiar.
 - Requiere PostgreSQL 15+ (`UNIQUE NULLS NOT DISTINCT`, `btree_gist`). Pruebas: `npm run db:probar` corre `db/pruebas/integridad_central.sql` y `db/pruebas/integridad.sql`.
-- Backend: Node.js + Express (CommonJS) con `pg` (node-postgres) y **SQL crudo, sin ORM**. Se va a reescribir con arquitectura hexagonal.
-- En `api-backend/src` quedan referencias a **Prisma**: son legado de la v1, no existe `schema.prisma`. No generes código con Prisma.
+- Backend: el código Node (`api-backend/src`) se retiró de este repositorio. La API nueva (`flota-api`) usa Java con arquitectura hexagonal.
+- No generes código con Prisma: nunca existió `schema.prisma`.
 - Frontend: Next.js (App Router) + TypeScript + Tailwind.
 
 ## Convenciones obligatorias
@@ -141,7 +141,7 @@ Nunca uses `SET` de sesión: con un pool, la conexión arrastraría la organizac
 ## Problemas conocidos (no los ocultes al proponer cambios)
 
 - `clientes.comprobante.xml_firmado_url` y `ride_url` siguen como URL suelta (excepción documentada: son archivos del SRI, no escaneos).
-- El código actual de `api-backend/src` se conecta como `postgres` a una sola base, no declara `app.org_id`/`app.usuario_id` y escribe stock directo: hay que migrarlo a dos conexiones (central para identidad, erp para negocio), rol `serlogin_app`, sincronización de `registry` y modelo de movimientos.
+- Todo backend debe conectarse con el rol `serlogin_app` (no `postgres`), declarar `app.org_id` y `app.usuario_id` en cada transacción, usar dos conexiones (central para identidad, erp para negocio), sincronizar `registry` y escribir stock solo con movimientos.
 - `comercial.plan_modulo.modulo_codigo` es texto: el catálogo de módulos está en la base central y no se puede referenciar con FK; el backend lo valida.
 - `usuario.empleado_id` y `conductor.empleado_id` sin FK: gancho para un futuro esquema `rrhh`.
 - `ordenes.orden_trabajo.vehiculo_id`, `tipo_servicio_id` y `conductor_id` son FK diferidas (`ALTER TABLE` al final del DDL).

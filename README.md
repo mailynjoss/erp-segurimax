@@ -1,70 +1,70 @@
-# Serlogin ERP — Core de Inventario
+# SERLOGIN ERP
 
-Sistema de control de inventario de **Serlogin Servicio de Movilización S.A.S.** Resuelve de forma transaccional el movimiento de stock entre la **Bodega Principal (377)** y la **Maleta de Mantenimiento (385)**, sin permitir saldos negativos, con trazabilidad completa en Kardex y comprobantes imprimibles automáticos.
+ERP de **SERLOGIN S.A.S.**, empresa de movilización que pone motos y vehículos con conductor al servicio de cooperativas (como la COAC Calceta).
+Cubre flota, inventario, mantenimiento, incidentes y facturación, con una organización por cliente y sus datos aislados.
 
-Reemplaza al prototipo `inventario_app.html` (localStorage, sin concurrencia, sin usuarios) por una arquitectura real: **Next.js + Node/Express + Prisma + PostgreSQL**.
+La pieza que gobierna todo es la **base de datos**: guarda las reglas de negocio y de aislamiento por organización.
 
-## Stack
+## Estado
 
-| Capa | Tecnología |
-|---|---|
-| Frontend | Next.js 14 (App Router) + TypeScript + Tailwind CSS |
-| Backend | Node.js + Express, arquitectura modular por dominio |
-| ORM | Prisma |
-| Base de datos | PostgreSQL 16 |
-| Auth | JWT (jsonwebtoken) + bcrypt |
-| Eventos | `events` nativo de Node — bus interno para futuros módulos |
+| Componente | Carpeta | Estado |
+|---|---|---|
+| Base de datos `serlogin_erp` (v3.3) y `serlogin_central` | [`api-backend/db`](api-backend/db) | Vigente. Es la fuente de verdad. |
+| API de flota | repositorio `flota-api` (aparte) | En construcción: Java, Spring Boot, arquitectura hexagonal. |
+| Frontend web | [`web-frontend`](web-frontend) | Prototipo de inventario: Next.js 16, React 19. |
+| Servidor de desarrollo | [`infraestructura-dev`](infraestructura-dev) | Gitea, Postgres y Caddy para un VPS. |
+| `backend-java` | [`backend-java`](backend-java) | Esqueleto sin uso. |
+| Backend Node (`api-backend/src`) | — | Retirado de este repositorio. |
 
 ## Estructura
 
 ```
-SISTEMA INVENTARIO/
-├── docs/                 # Documentación técnica (arquitectura, BD, API, guía de modificación)
-├── api-backend/          # Backend Node/Express + Prisma
-└── web-frontend/         # Frontend Next.js
+.
+├── api-backend/
+│   ├── db/                    Base de datos: DDL, RLS, migraciones, pruebas, planos
+│   └── docker-compose.yml     PostgreSQL 16 con las dos bases
+├── docs/                      Documentación (empieza por docs/README.md)
+├── web-frontend/              Frontend Next.js
+├── backend-java/              Esqueleto Spring Boot
+└── infraestructura-dev/       Servidor de desarrollo
 ```
 
-Base de datos: [docs/BASE_DE_DATOS.md](docs/BASE_DE_DATOS.md) (explicación), [docs/CONTEXTO_BD_IA.md](docs/CONTEXTO_BD_IA.md) (contexto para asistentes de IA), [api-backend/db/ddl_completo.sql](api-backend/db/ddl_completo.sql) y el plano [docs/PLANO_BD.html](docs/PLANO_BD.html).
+## Dos bases en un mismo servidor
 
-## Las 3 puertas del negocio
+| Base | Contenido |
+|---|---|
+| `serlogin_central` | Identidad y permisos, compartidos por varios sistemas. |
+| `serlogin_erp` | El negocio: flota, inventario, órdenes, incidentes, clientes y comercial. |
 
-1. **Compra** → entra stock a PRINCIPAL (+). Crea el producto si el código no existe.
-2. **Traslado** → Principal → Maleta. Una sola operación transaccional genera Egreso(−) en Principal e Ingreso(+) en Maleta, con sus 2 comprobantes.
-3. **Orden de Trabajo** → sale stock de MALETA (−). Bloquea si la cantidad pedida supera el stock disponible.
+Las dos no se enlazan con claves foráneas: el negocio guarda una réplica mínima de organizaciones y usuarios.
+Cada cooperativa ve solo sus datos, porque lo garantiza la base con Row Level Security.
 
-Cada movimiento queda en el **Kardex** (empresa, fecha, tipo, signo, documento, bodega, cantidad, valor, observación, producto, acumulado) y actualiza el **Tablero** (KPIs, reposición, alertas).
+## Inicio rápido
 
-## Cómo correr el proyecto
-
-### 1. Base de datos
-
-Requiere PostgreSQL 16 corriendo en `localhost:5432`. La base `serlogin_erp` ya fue creada con el usuario `postgres`.
-
-### 2. Backend
+Requiere Docker y Node.js.
 
 ```bash
 cd api-backend
+cp .env.example .env       # definir POSTGRES_PASSWORD
+docker compose up -d       # crea las dos bases con su estructura y su RLS
 npm install
-cp .env.example .env        # ajustar DATABASE_URL/JWT_SECRET si hace falta
-npx prisma migrate dev
-npm run seed                 # carga los 377 productos + usuario admin
-npm run dev                  # http://localhost:4000
+npm run db:probar          # comprueba las reglas de integridad
 ```
 
-Usuario semilla: `admin@serlogin.com` / `Serlogin2026!` (rol ADMIN, cambiar en producción).
+Los comandos de migraciones, planos y reinicio de la base están en [`api-backend/db/README.md`](api-backend/db/README.md).
 
-### 3. Frontend
+## Documentación
 
-```bash
-cd web-frontend
-npm install
-cp .env.local.example .env.local
-npm run dev                  # http://localhost:3000
-```
+El índice completo, con qué leer según lo que necesites, está en [`docs/README.md`](docs/README.md).
 
-## Roadmap
+- [Base de datos explicada](docs/BASE_DE_DATOS.md)
+- [Esquema de flota](docs/ESQUEMA_FLOTA.md)
+- [Plano visual de la base](docs/PLANO_BD.html)
+- [Historial de versiones de la base](docs/CAMBIOS_BD.md)
 
-- **Facturación** (`api-backend/src/facturacion`): firmado XML .p12 y WS del SRI Ecuador.
-- **Contabilidad** (`api-backend/src/contabilidad`): asientos automáticos escuchando el evento `kardex.nuevo_movimiento`.
+## Reglas de trabajo
 
-Ambos módulos están en V1 como carpetas con scaffold documentado, listos para implementarse sin tocar el núcleo de Inventario.
+1. **La base va primero.** Un cambio de esquema se hace en `ddl_completo.sql`, con su migración numerada, su caso en `pruebas/integridad.sql` y el plano regenerado.
+2. **El DDL oficial vive aquí.** La copia de `flota-api/db/00_ddl_oficial.sql` se actualiza desde este repositorio, nunca al revés.
+3. **Los secretos no se suben.** `.env` está ignorado; las variables se documentan en `.env.example`.
+4. **No hay datos reales.** CSV, Excel y volcados están ignorados; los datos de prueba son sintéticos.

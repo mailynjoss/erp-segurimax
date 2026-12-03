@@ -1,6 +1,6 @@
 # Base de datos de SERLOGIN ERP
 
-Versión 3.2 · PostgreSQL 16 · **dos bases de datos** en el mismo servidor.
+Versión 3.3 · PostgreSQL 16 · **dos bases de datos** en el mismo servidor.
 
 | Base | Qué guarda | Definición |
 |---|---|---|
@@ -328,15 +328,16 @@ Es importante saberlo para no prometer lo que no hay:
 
 ```bash
 cd api-backend
+cp .env.example .env          # definir POSTGRES_PASSWORD
 docker compose up -d          # crea el contenedor serlogin_db con las DOS bases y carga sus DDL y RLS
 ```
 
 Queda en `localhost:5432`, bases `serlogin_central` y `serlogin_erp`, con dos usuarios:
 
-| Usuario | Clave (solo local) | Para qué |
+| Usuario | Clave | Para qué |
 |---|---|---|
-| `postgres` | `123456` | administrar: cambiar la estructura, cargar datos, correr pruebas. Se salta RLS. |
-| `serlogin_app` | `serlogin_app_local` | lo que debe usar el backend. Respeta RLS. |
+| `postgres` | la de `POSTGRES_PASSWORD` en `.env` | administrar: cambiar la estructura, cargar datos, correr pruebas. Se salta RLS. |
+| `serlogin_app` | la que fija `rls.sql` (solo local) | lo que debe usar el backend. Respeta RLS. |
 
 Los scripts solo se cargan la **primera vez** que se crea el volumen. Si cambias cualquier DDL o RLS y
 quieres empezar de cero (esto **borra los datos**):
