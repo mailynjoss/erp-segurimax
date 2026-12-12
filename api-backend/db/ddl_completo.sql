@@ -1,73 +1,7 @@
 -- =====================================================================
--- SERLOGIN ERP — Base de datos del NEGOCIO
--- Base: serlogin_erp · Motor: PostgreSQL 15+ (UNIQUE NULLS NOT DISTINCT, btree_gist)
--- Versión: 3.1
--- Se carga junto con db/rls.sql (Row Level Security), que va después.
--- La identidad (organizaciones, usuarios, roles, OAuth) vive en OTRA base,
--- serlogin_central (db/central/), compartida por varios sistemas.
--- =====================================================================
--- Cambios 3.0 -> 3.1 (requerimientos gestión mensual flota/inventario):
---   Tablas nuevas: comun.parametro, comun.informe, comun.cierre_mes,
---     flota.odometro, flota.novedad, flota.modelo_lubricante
---   Columnas nuevas: inventario.categoria.excluida_de_conteo,
---     inventario.movimiento.concepto, inventario.orden_trabajo (+8 mediciones/acta)
---   Vistas nuevas: flota.v_estado_aceite, flota.v_tendencia_llantas
---   Funciones/triggers: trg_odometro_km (actualiza km_actuales y marca retrocesos),
---     bloqueo de escritura en períodos cerrados
---   Auditoría 2026-10-20: las tablas nuevas entran a RLS y a las FK compuestas;
---     cierre_mes con PK (org_id, mes); el aceite se asigna por modelo, no por categoría.
---   Decidido 2026-10-20: una orden consume SOLO de la maleta del técnico. Antes debe
---     existir la transferencia a la maleta; si la maleta no tiene el repuesto, el
---     cierre se rechaza (no hay descuento de respaldo desde la principal).
--- Cambios 2.4 -> 3.0 (separación de bases)
---   * central y oauth salen a la base serlogin_central. Aquí queda:
---       registry  : réplica mínima de organizacion y usuario (para FK y RLS)
---       comun     : archivo, notificacion, configuracion_alerta, audit_log, secuencia
---       comercial : plan, plan_modulo, suscripcion, factura_serlogin, factura_detalle, pago
---       clientes, inventario, flota, incidentes: sin cambios
---   * comercial.plan_modulo guarda el código del módulo (central.modulo está en
---     otra base); lo valida el backend.
--- =====================================================================
--- Cambios 2.3 -> 2.4
---   * Claves foráneas compuestas (org_id, id) en toda relación entre tablas con
---     org_id: la base impide relacionar datos de dos organizaciones, lo único
---     que RLS no cubría. Bloque al final del archivo.
--- Cambios 2.2 -> 2.3
---   Inventario (una sola puerta al stock):
---     * Todo movimiento de stock es un documento inventario.movimiento
---       (inventario_inicial, ingreso, egreso, transferencia, orden_trabajo,
---       venta, ajuste). Al confirmarlo la base escribe el kardex y el stock en
---       la misma operación, bloqueando la fila y rechazando saldos negativos
---       con un mensaje claro. La aplicación no puede escribir kardex ni stock.
---     * Transferencia = egreso en la bodega de origen + ingreso en la de destino.
---       Si el destino es una maleta, el técnico confirma que la recibió.
---     * Bodegas con tipo (principal, maleta, otra); cada técnico tiene su maleta.
---     * Orden de trabajo: técnico y maleta obligatorios; los repuestos se
---       descuentan de la maleta al CERRAR la orden, al costo promedio. Anular
---       una orden cerrada devuelve los repuestos a la maleta.
---     * Compra -> ingreso por líneas a una o varias bodegas, sin pasar de lo facturado.
---     * Conteo físico: carga el stock del sistema, bloquea la bodega mientras dura,
---       exige observación en las diferencias y lo aprueba otra persona; el ajuste
---       se genera solo.
---     * Ventas; costo promedio ponderado; categorías y marcas; decimales de stock a 4.
---     * Se retira inventario.traslado (reemplazado por movimiento tipo transferencia).
---   Correcciones de la revisión del 2026-09-15:
---     * Zona horaria America/Guayaquil.
---     * Comprobante electrónico congelado desde que se emite; totales validados
---       contra las líneas; IVA por línea (0, 5, 15 %).
---     * Pagos con tope en el total y estado calculado desde los pagos.
---     * central.secuencia: numeración por organización sin duplicados ni saltos.
---     * El kilometraje no retrocede. Vehículo dado de baja y conductor inactivo
---       o con licencia vencida no se pueden usar.
---     * Vehículo pasa a 'taller' con una orden abierta y vuelve a 'operativo'.
---     * Sin viajes abiertos duplicados, sin asignaciones, contratos ni
---       suscripciones solapadas, incidente cerrado con fecha.
---     * Auditoría automática en tablas sensibles (central.trg_auditar).
---     * Todas las restricciones con nombre (ck_, uq_, ex_), para traducir errores.
---     * Alertas de GPS no enlazados se guardan; mantenimiento sin duplicados y
---       vista de mantenimientos pendientes.
--- Historial anterior: 2.2 compras desde XML y precios; 2.1 integridad y RLS;
--- 2.0 esquemas clientes e incidentes, Traccar como fuente del rastreo.
+-- SERLOGIN ERP — Base de datos del NEGOCIO (serlogin_erp, versión 3.3)
+-- PostgreSQL 15+. Se carga con db/rls.sql después; la identidad vive en serlogin_central.
+-- El historial de cambios por versión está en db/migrations/ y en docs/ESQUEMA_FLOTA.md.
 -- =====================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -86,11 +20,11 @@ CREATE SCHEMA IF NOT EXISTS comercial;
 CREATE SCHEMA IF NOT EXISTS clientes;
 CREATE SCHEMA IF NOT EXISTS inventario;
 CREATE SCHEMA IF NOT EXISTS flota;
+CREATE SCHEMA IF NOT EXISTS ordenes;
 CREATE SCHEMA IF NOT EXISTS incidentes;
 CREATE SCHEMA IF NOT EXISTS app;
 
--- Contexto de la petición. El backend lo declara al empezar cada transacción:
---   SELECT set_config('app.org_id', '5', true), set_config('app.usuario_id', '42', true);
+-- Contexto de la petición: el backend lo declara con set_config('app.org_id', ..., true) en cada transacción.
 CREATE OR REPLACE FUNCTION app.org_actual() RETURNS bigint
 LANGUAGE sql STABLE PARALLEL SAFE AS $$
     SELECT nullif(current_setting('app.org_id', true), '')::bigint
@@ -100,8 +34,7 @@ LANGUAGE sql STABLE PARALLEL SAFE AS $$
     SELECT nullif(current_setting('app.usuario_id', true), '')::bigint
 $$;
 
--- Lee la réplica registry.organizacion. SECURITY DEFINER para no quedar atrapada en su
--- propia política RLS; plpgsql porque la tabla se crea más abajo.
+-- Lee registry.organizacion; SECURITY DEFINER para no quedar atrapada en su propia política RLS.
 CREATE OR REPLACE FUNCTION app.es_plataforma() RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
@@ -122,11 +55,7 @@ $$;
 
 -- =====================================================================
 -- REGISTRY — réplica local de la base central (serlogin_central)
--- Entre bases no hay claves foráneas. Estas dos tablas copian lo mínimo de
--- central.organizacion y central.usuario para que el negocio pueda apuntarles
--- con FK y para que RLS sepa quién es la plataforma. Los ids son los mismos
--- que en la base central y NO se generan aquí: los pone el backend al replicar,
--- en la misma operación que crea o modifica el dato en central.
+-- Copia mínima de organizacion y usuario de serlogin_central, para FK y RLS; el backend pone los ids al replicar.
 -- =====================================================================
 
 CREATE TABLE registry.organizacion (
@@ -139,6 +68,12 @@ CREATE TABLE registry.organizacion (
     sincronizado_en TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX uq_registry_org_slug ON registry.organizacion(slug) WHERE deleted_at IS NULL;
+
+-- Cooperativas (organizaciones de tipo 'cliente'); security_invoker aplica la política de organizacion.
+CREATE VIEW registry.v_cooperativa WITH (security_invoker = true) AS
+SELECT org_id, slug, nombre, estado
+FROM registry.organizacion
+WHERE tipo = 'cliente' AND deleted_at IS NULL;
 
 CREATE TABLE registry.usuario (
     usuario_id      BIGINT PRIMARY KEY,   -- = central.usuario.usuario_id
@@ -224,8 +159,7 @@ CREATE TABLE comun.secuencia (
     CONSTRAINT pk_secuencia PRIMARY KEY (org_id, clave)
 );
 
--- Parámetros configurables del negocio: ciclo de aceite, IVA, avisos (RF-15, RNF-07).
--- Valores globales (sin org_id); los que varían por org usan comun.configuracion_alerta.
+-- Parámetros globales del negocio: ciclo de aceite, IVA, avisos (RF-15, RNF-07).
 CREATE TABLE comun.parametro (
     clave       TEXT PRIMARY KEY,
     valor       TEXT NOT NULL,
@@ -234,8 +168,7 @@ CREATE TABLE comun.parametro (
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Registro de informes emitidos con su número SRLG (RF-25).
--- El número NO lo asigna la base: el responsable lo confirma y lo escribe aquí.
+-- Informes emitidos con su número SRLG (RF-25), que el responsable confirma y escribe.
 CREATE TABLE comun.informe (
     informe_id    BIGSERIAL PRIMARY KEY,
     org_id        BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
@@ -255,8 +188,7 @@ CREATE TABLE comun.informe (
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON comun.informe
     FOR EACH ROW EXECUTE FUNCTION public.trg_set_updated_at();
 
--- Cierre de período mensual (RF-21). Un mes cerrado bloquea toda escritura
--- retroactiva: ningún movimiento, orden, compra ni odómetro puede caer en ese mes.
+-- Cierre de período mensual (RF-21): un mes cerrado bloquea toda escritura retroactiva.
 CREATE TABLE comun.cierre_mes (
     org_id              BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
     mes                 DATE NOT NULL,       -- primer día del mes: '2026-09-01'
@@ -288,10 +220,7 @@ BEGIN
 END;
 $$;
 
--- Auditoría automática. Se engancha a las tablas sensibles al final del archivo:
---   CREATE TRIGGER auditar AFTER INSERT OR UPDATE OR DELETE ON <tabla>
---       FOR EACH ROW EXECUTE FUNCTION comun.trg_auditar('<columna pk>');
--- Guarda la fila antes y después, sin secretos, con la organización y el usuario del contexto.
+-- Auditoría automática: guarda la fila antes y después; se engancha a las tablas sensibles al final del archivo.
 CREATE OR REPLACE FUNCTION comun.trg_auditar()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -528,9 +457,6 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON clientes.contrato
     FOR EACH ROW EXECUTE FUNCTION public.trg_set_updated_at();
 
 -- Comprobante electrónico (SRI Ecuador).
--- Ciclo: borrador (editable) -> emitido (firmado y enviado) -> autorizado
---        -> parcial / pagado (lo calcula la base con los pagos y retenciones)
---        -> anulado (final; con cobros no se anula: se emite una nota de crédito)
 -- Desde que se emite, el documento no cambia: el SRI lo firmó así.
 CREATE TABLE clientes.comprobante (
     comprobante_id      BIGSERIAL PRIMARY KEY,
@@ -565,8 +491,7 @@ CREATE INDEX ix_comprobante_cliente_fecha ON clientes.comprobante(cliente_id, fe
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON clientes.comprobante
     FOR EACH ROW EXECUTE FUNCTION public.trg_set_updated_at();
 
--- IVA por línea: un mismo comprobante puede llevar líneas al 0, 5 y 15 %.
--- El desglose por tarifa sale de clientes.v_comprobante_impuestos.
+-- IVA por línea: un comprobante puede llevar líneas al 0, 5 y 15 %; el desglose sale de clientes.v_comprobante_impuestos.
 CREATE TABLE clientes.comprobante_detalle (
     detalle_id      BIGSERIAL PRIMARY KEY,
     comprobante_id  BIGINT NOT NULL REFERENCES clientes.comprobante(comprobante_id) ON DELETE CASCADE,
@@ -754,16 +679,7 @@ GROUP BY comprobante_id, tarifa_iva;
 
 -- =====================================================================
 -- MÓDULO INVENTARIO
---
--- Flujo: compra (factura del proveedor) -> ingreso a la bodega principal
---        -> transferencia a la maleta del técnico -> orden de trabajo (consume
---        de la maleta al cerrarse) -> lo que sobra vuelve a la principal.
---
--- Una sola puerta al stock: la aplicación NUNCA escribe inventario.kardex ni
--- inventario.stock. Crea un inventario.movimiento con sus líneas y lo confirma;
--- al confirmarlo la base escribe el kardex y el stock en la misma operación,
--- bloqueando la fila de stock y rechazando cualquier saldo negativo con un
--- mensaje que dice bodega, producto, disponible y pedido.
+-- La aplicación nunca escribe kardex ni stock: confirma un movimiento y la base lo hace.
 -- =====================================================================
 
 CREATE TABLE inventario.categoria (
@@ -771,8 +687,7 @@ CREATE TABLE inventario.categoria (
     org_id              BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
     nombre              TEXT NOT NULL,
     activo              BOOLEAN NOT NULL DEFAULT TRUE,
-    -- TRUE: excluye esta categoría de proyecciones de compra, listas de requerimientos
-    -- e indicadores de consumo mensual (ej. herramientas, activos fijos, equipos electrónicos).
+    -- TRUE: excluye la categoría de proyecciones de compra e indicadores de consumo (ej. herramientas).
     excluida_de_conteo  BOOLEAN NOT NULL DEFAULT FALSE,
     CONSTRAINT uq_categoria_nombre UNIQUE (org_id, nombre)
 );
@@ -891,8 +806,7 @@ CREATE TABLE inventario.proveedor (
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON inventario.proveedor
     FOR EACH ROW EXECUTE FUNCTION public.trg_set_updated_at();
 
--- Código con que el proveedor factura -> nuestro producto. La primera vez se
--- asigna a mano; las siguientes facturas del mismo proveedor lo reconocen solas.
+-- Código con que el proveedor factura -> nuestro producto; se asigna a mano la primera vez.
 CREATE TABLE inventario.proveedor_producto (
     proveedor_producto_id BIGSERIAL PRIMARY KEY,
     org_id                BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
@@ -910,11 +824,7 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON inventario.proveedor_producto
     FOR EACH ROW EXECUTE FUNCTION public.trg_set_updated_at();
 
 -- ── Compra: la factura del proveedor ──────────────────────────────────
--- Se registra cargando el XML o consultando al SRI por la clave de acceso.
--- Ciclo: pendiente (registrada) -> recibida (todas sus líneas ingresaron a
---        bodega con movimientos tipo ingreso) -> anulada (solo sin ingresos).
--- El ingreso a bodega es OTRO documento (movimiento), por líneas, a una o varias
--- bodegas, y nunca por más de lo facturado.
+-- El ingreso a bodega es otro documento (movimiento) y nunca excede lo facturado.
 CREATE TABLE inventario.compra (
     compra_id           BIGSERIAL PRIMARY KEY,
     org_id              BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
@@ -971,13 +881,7 @@ CREATE TABLE inventario.compra_detalle (
 );
 
 -- ── Movimientos: la única puerta al stock ─────────────────────────────
--- Tipos: inventario_inicial | ingreso (de una compra o suelto) | egreso (baja,
--- devolución al proveedor) | transferencia (origen -> destino) | orden_trabajo
--- (lo genera el cierre de la OT) | venta | ajuste (lo genera un conteo aprobado).
--- Ciclo: borrador -> confirmado (escribe kardex y stock; ya no se edita)
---        Una transferencia a una maleta queda 'por_confirmar' hasta que el
---        técnico la recibe: el stock ya salió del origen y espera en tránsito.
---        -> anulado: solo desde borrador o por_confirmar (devuelve lo que salió).
+-- Una transferencia a una maleta queda 'por_confirmar' hasta que el técnico la recibe.
 CREATE TABLE inventario.movimiento (
     movimiento_id     BIGSERIAL PRIMARY KEY,
     org_id            BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
@@ -1035,10 +939,7 @@ ALTER TABLE inventario.kardex ADD CONSTRAINT fk_kardex_movimiento
 CREATE INDEX ix_kardex_movimiento ON inventario.kardex(movimiento_id);
 
 -- ── Conteo físico ─────────────────────────────────────────────────────
--- Se abre sobre una bodega: la base carga el stock del sistema y bloquea la
--- bodega (ningún movimiento confirma contra ella mientras dure). Se registra lo
--- contado; toda diferencia necesita observación. Lo aprueba otra persona, y al
--- aprobarlo la base genera el movimiento de ajuste.
+-- La base bloquea la bodega mientras dura el conteo; las diferencias exigen observación y las aprueba otra persona.
 CREATE TABLE inventario.conteo (
     conteo_id     BIGSERIAL PRIMARY KEY,
     org_id        BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
@@ -1072,10 +973,8 @@ CREATE TABLE inventario.conteo_detalle (
 );
 
 -- ── Orden de trabajo ──────────────────────────────────────────────────
--- Ciclo: abierta -> en_proceso -> cerrada (descuenta los repuestos de la maleta
---        del técnico, al costo promedio, y registra el mantenimiento) -> anulada
---        (si estaba cerrada, devuelve los repuestos a la maleta).
-CREATE TABLE inventario.orden_trabajo (
+-- Al cerrarse descuenta los repuestos de la maleta del técnico; anularla cerrada los devuelve.
+CREATE TABLE ordenes.orden_trabajo (
     orden_id         BIGSERIAL PRIMARY KEY,
     org_id           BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
     numero           TEXT NOT NULL,                   -- vacío: OT-2026-00001
@@ -1109,15 +1008,15 @@ CREATE TABLE inventario.orden_trabajo (
     CONSTRAINT ck_ot_cierre CHECK (estado <> 'cerrada' OR (km_cierre IS NOT NULL AND fecha_cierre IS NOT NULL)),
     CONSTRAINT ck_ot_fechas CHECK (fecha_cierre IS NULL OR fecha_cierre >= fecha_apertura)
 );
-CREATE INDEX ix_ot_org_estado ON inventario.orden_trabajo(org_id, estado);
+CREATE INDEX ix_ot_org_estado ON ordenes.orden_trabajo(org_id, estado);
 -- un vehículo no puede estar en dos órdenes abiertas
-CREATE UNIQUE INDEX uq_ot_vehiculo_abierta ON inventario.orden_trabajo(vehiculo_id) WHERE estado IN ('abierta','en_proceso');
-CREATE TRIGGER set_updated_at BEFORE UPDATE ON inventario.orden_trabajo
+CREATE UNIQUE INDEX uq_ot_vehiculo_abierta ON ordenes.orden_trabajo(vehiculo_id) WHERE estado IN ('abierta','en_proceso');
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON ordenes.orden_trabajo
     FOR EACH ROW EXECUTE FUNCTION public.trg_set_updated_at();
 
-CREATE TABLE inventario.ot_detalle (
+CREATE TABLE ordenes.ot_detalle (
     detalle_id  BIGSERIAL PRIMARY KEY,
-    orden_id    BIGINT NOT NULL REFERENCES inventario.orden_trabajo(orden_id) ON DELETE CASCADE,
+    orden_id    BIGINT NOT NULL REFERENCES ordenes.orden_trabajo(orden_id) ON DELETE CASCADE,
     tipo        TEXT NOT NULL CONSTRAINT ck_ot_detalle_tipo CHECK (tipo IN ('producto','servicio','mano_obra')),
     producto_id BIGINT REFERENCES inventario.producto(producto_id),
     descripcion TEXT,
@@ -1130,7 +1029,7 @@ CREATE TABLE inventario.ot_detalle (
 );
 
 ALTER TABLE inventario.movimiento
-    ADD CONSTRAINT fk_movimiento_orden  FOREIGN KEY (orden_id)  REFERENCES inventario.orden_trabajo(orden_id),
+    ADD CONSTRAINT fk_movimiento_orden  FOREIGN KEY (orden_id)  REFERENCES ordenes.orden_trabajo(orden_id),
     ADD CONSTRAINT fk_movimiento_conteo FOREIGN KEY (conteo_id) REFERENCES inventario.conteo(conteo_id);
 
 CREATE TABLE inventario.solicitud_compra (
@@ -1188,11 +1087,9 @@ END;
 $$;
 CREATE TRIGGER numerar BEFORE INSERT ON inventario.movimiento    FOR EACH ROW EXECUTE FUNCTION inventario.trg_numerar();
 CREATE TRIGGER numerar BEFORE INSERT ON inventario.conteo        FOR EACH ROW EXECUTE FUNCTION inventario.trg_numerar();
-CREATE TRIGGER numerar BEFORE INSERT ON inventario.orden_trabajo FOR EACH ROW EXECUTE FUNCTION inventario.trg_numerar();
+CREATE TRIGGER numerar BEFORE INSERT ON ordenes.orden_trabajo FOR EACH ROW EXECUTE FUNCTION inventario.trg_numerar();
 
--- Escribe UNA línea de kardex y actualiza el stock. Es la única función que
--- toca esas dos tablas; todo lo demás pasa por aquí.
---   signo +1 entra, -1 sale. Devuelve el costo unitario aplicado.
+-- Única función que escribe el kardex y el stock; signo +1 entra, -1 sale; devuelve el costo unitario.
 CREATE OR REPLACE FUNCTION inventario.aplicar_kardex(
     p_org bigint, p_producto bigint, p_bodega bigint, p_tipo text, p_signo int,
     p_cantidad numeric, p_costo numeric, p_movimiento bigint, p_documento text)
@@ -1402,8 +1299,7 @@ $$;
 CREATE TRIGGER movimiento_ciclo BEFORE UPDATE OR DELETE ON inventario.movimiento
     FOR EACH ROW EXECUTE FUNCTION inventario.trg_movimiento_ciclo();
 
--- Después de confirmar o anular un ingreso de compra, la compra se marca recibida
--- o vuelve a pendiente. Va en AFTER: en BEFORE el movimiento aún no cuenta como confirmado.
+-- Marca la compra recibida o pendiente tras confirmar o anular un ingreso; va en AFTER.
 CREATE OR REPLACE FUNCTION inventario.trg_movimiento_compra_estado()
 RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -1602,7 +1498,7 @@ CREATE TRIGGER conteo_detalle_ciclo BEFORE UPDATE OR DELETE ON inventario.conteo
     FOR EACH ROW EXECUTE FUNCTION inventario.trg_conteo_detalle();
 
 -- ── Orden de trabajo ──
-CREATE OR REPLACE FUNCTION inventario.trg_ot_ciclo()
+CREATE OR REPLACE FUNCTION ordenes.trg_ot_ciclo()
 RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE v_mov bigint; v_tipo_maleta text; v_responsable bigint; v_veh record; v_cambios text[];
 BEGIN
@@ -1631,15 +1527,15 @@ BEGIN
         NEW.fecha_cierre := coalesce(NEW.fecha_cierre, now());
         IF NEW.km_cierre IS NULL THEN RAISE EXCEPTION 'Para cerrar la orden hace falta el kilometraje de cierre'; END IF;
         PERFORM set_config('inventario.interno', 'si', true);
-        IF EXISTS (SELECT 1 FROM inventario.ot_detalle WHERE orden_id = NEW.orden_id AND tipo = 'producto') THEN
+        IF EXISTS (SELECT 1 FROM ordenes.ot_detalle WHERE orden_id = NEW.orden_id AND tipo = 'producto') THEN
             INSERT INTO inventario.movimiento(org_id, tipo, numero, bodega_origen_id, orden_id, observacion, creado_por)
             VALUES (NEW.org_id, 'orden_trabajo', '', NEW.maleta_id, NEW.orden_id, 'Consumo de la orden ' || NEW.numero, NEW.tecnico_id)
             RETURNING movimiento_id INTO v_mov;
             INSERT INTO inventario.movimiento_detalle(movimiento_id, producto_id, cantidad)
-            SELECT v_mov, producto_id, cantidad FROM inventario.ot_detalle WHERE orden_id = NEW.orden_id AND tipo = 'producto';
+            SELECT v_mov, producto_id, cantidad FROM ordenes.ot_detalle WHERE orden_id = NEW.orden_id AND tipo = 'producto';
             UPDATE inventario.movimiento SET estado = 'confirmado', confirmado_por = NEW.tecnico_id WHERE movimiento_id = v_mov;
             -- costo real de cada repuesto
-            UPDATE inventario.ot_detalle d SET costo = md.costo_unitario
+            UPDATE ordenes.ot_detalle d SET costo = md.costo_unitario
               FROM inventario.movimiento_detalle md
              WHERE md.movimiento_id = v_mov AND md.producto_id = d.producto_id AND d.orden_id = NEW.orden_id;
         END IF;
@@ -1664,15 +1560,15 @@ BEGIN
     RETURN NEW;
 END;
 $$;
-CREATE TRIGGER ot_ciclo BEFORE INSERT OR UPDATE OR DELETE ON inventario.orden_trabajo
-    FOR EACH ROW EXECUTE FUNCTION inventario.trg_ot_ciclo();
+CREATE TRIGGER ot_ciclo BEFORE INSERT OR UPDATE OR DELETE ON ordenes.orden_trabajo
+    FOR EACH ROW EXECUTE FUNCTION ordenes.trg_ot_ciclo();
 
-CREATE OR REPLACE FUNCTION inventario.trg_ot_detalle_congelado()
+CREATE OR REPLACE FUNCTION ordenes.trg_ot_detalle_congelado()
 RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE v_estado text; v_numero text;
 BEGIN
     IF current_setting('inventario.interno', true) = 'si' THEN RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END; END IF;
-    SELECT estado, numero INTO v_estado, v_numero FROM inventario.orden_trabajo
+    SELECT estado, numero INTO v_estado, v_numero FROM ordenes.orden_trabajo
      WHERE orden_id = CASE WHEN TG_OP = 'DELETE' THEN OLD.orden_id ELSE NEW.orden_id END;
     IF v_estado IN ('cerrada','anulada') THEN
         RAISE EXCEPTION 'La orden % está %: sus líneas no se pueden modificar', v_numero, v_estado;
@@ -1680,8 +1576,8 @@ BEGIN
     RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
 END;
 $$;
-CREATE TRIGGER ot_detalle_congelado BEFORE INSERT OR UPDATE OR DELETE ON inventario.ot_detalle
-    FOR EACH ROW EXECUTE FUNCTION inventario.trg_ot_detalle_congelado();
+CREATE TRIGGER ot_detalle_congelado BEFORE INSERT OR UPDATE OR DELETE ON ordenes.ot_detalle
+    FOR EACH ROW EXECUTE FUNCTION ordenes.trg_ot_detalle_congelado();
 
 -- ── Vistas ──
 CREATE VIEW inventario.v_historial_precios WITH (security_invoker = true) AS
@@ -1752,8 +1648,7 @@ CREATE TABLE flota.integracion_traccar (
     org_id         BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
     base_url       TEXT NOT NULL,
     usuario        TEXT,
-    -- cifrado reversible (pgp_sym_encrypt), no hash: el worker necesita el token original.
-    -- La clave vive en el backend, nunca en la base.
+    -- cifrado reversible (pgp_sym_encrypt) porque el worker necesita el token; la clave vive en el backend.
     token_cifrado  BYTEA,
     activo         BOOLEAN NOT NULL DEFAULT TRUE,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -1778,7 +1673,7 @@ CREATE TABLE flota.vehiculo (
     cilindraje         INT CONSTRAINT ck_vehiculo_cilindraje CHECK (cilindraje > 0),
     km_actuales        INT NOT NULL DEFAULT 0 CONSTRAINT ck_vehiculo_km CHECK (km_actuales >= 0),  -- lo mantiene la base
     estado             TEXT NOT NULL DEFAULT 'operativo'
-                            CONSTRAINT ck_vehiculo_estado CHECK (estado IN ('operativo','taller','baja')),
+                            CONSTRAINT ck_vehiculo_estado CHECK (estado IN ('operativo','taller','no_operativa','baja')),
     traccar_device_id  TEXT,
     gps_imei           TEXT,
     gps_lat            NUMERIC(9,6) CONSTRAINT ck_vehiculo_lat CHECK (gps_lat BETWEEN -90 AND 90),
@@ -1790,7 +1685,8 @@ CREATE TABLE flota.vehiculo (
     CONSTRAINT ck_vehiculo_baja CHECK ((estado = 'baja') = (deleted_at IS NOT NULL))
 );
 CREATE INDEX ix_vehiculo_org ON flota.vehiculo(org_id);
-CREATE UNIQUE INDEX uq_vehiculo_placa ON flota.vehiculo(org_id, placa) WHERE deleted_at IS NULL;
+-- La placa es de la moto, no de la cooperativa: única en todo el sistema.
+CREATE UNIQUE INDEX uq_vehiculo_placa ON flota.vehiculo(placa) WHERE deleted_at IS NULL;
 CREATE UNIQUE INDEX uq_vehiculo_traccar_device ON flota.vehiculo(org_id, traccar_device_id)
     WHERE traccar_device_id IS NOT NULL AND deleted_at IS NULL;
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON flota.vehiculo
@@ -1810,7 +1706,7 @@ BEGIN
         IF EXISTS (SELECT 1 FROM flota.asignacion_vehiculo WHERE vehiculo_id = OLD.vehiculo_id AND fecha_fin IS NULL) THEN
             RAISE EXCEPTION 'El vehículo % tiene una asignación vigente; ciérrala antes de darlo de baja', OLD.placa;
         END IF;
-        IF EXISTS (SELECT 1 FROM inventario.orden_trabajo WHERE vehiculo_id = OLD.vehiculo_id AND estado IN ('abierta','en_proceso')) THEN
+        IF EXISTS (SELECT 1 FROM ordenes.orden_trabajo WHERE vehiculo_id = OLD.vehiculo_id AND estado IN ('abierta','en_proceso')) THEN
             RAISE EXCEPTION 'El vehículo % tiene una orden de trabajo abierta', OLD.placa;
         END IF;
     END IF;
@@ -1818,6 +1714,130 @@ BEGIN
 END;
 $$;
 CREATE TRIGGER vehiculo_km BEFORE UPDATE ON flota.vehiculo FOR EACH ROW EXECUTE FUNCTION flota.trg_vehiculo_km();
+
+-- ── Traslado entre cooperativas ───────────────────────────────────────
+-- vehiculo_org: organizaciones que han tenido la moto; ancla las llaves (org_id, vehiculo_id) de las tablas hijas.
+CREATE TABLE flota.vehiculo_org (
+    org_id      BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
+    vehiculo_id BIGINT NOT NULL REFERENCES flota.vehiculo(vehiculo_id),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT pk_vehiculo_org PRIMARY KEY (org_id, vehiculo_id)
+);
+CREATE INDEX ix_vehiculo_org_vehiculo ON flota.vehiculo_org(vehiculo_id);
+
+-- El trámite. Se escribe solo con flota.trasladar_vehiculo().
+CREATE TABLE flota.traslado_vehiculo (
+    traslado_id     BIGSERIAL PRIMARY KEY,
+    vehiculo_id     BIGINT NOT NULL REFERENCES flota.vehiculo(vehiculo_id),
+    org_origen_id   BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
+    org_destino_id  BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
+    fecha_efectiva  DATE NOT NULL,
+    km_al_traslado  INT NOT NULL CONSTRAINT ck_traslado_km CHECK (km_al_traslado >= 0),
+    motivo          TEXT NOT NULL CONSTRAINT ck_traslado_motivo CHECK (btrim(motivo) <> ''),
+    estado          TEXT NOT NULL DEFAULT 'ejecutado'
+                         CONSTRAINT ck_traslado_estado CHECK (estado IN ('solicitado','ejecutado','anulado')),
+    solicitado_por  BIGINT REFERENCES registry.usuario(usuario_id),
+    ejecutado_por   BIGINT REFERENCES registry.usuario(usuario_id),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_traslado_distintas CHECK (org_origen_id <> org_destino_id)
+);
+CREATE INDEX ix_traslado_vehiculo ON flota.traslado_vehiculo(vehiculo_id, fecha_efectiva DESC);
+CREATE INDEX ix_traslado_origen   ON flota.traslado_vehiculo(org_origen_id);
+CREATE INDEX ix_traslado_destino  ON flota.traslado_vehiculo(org_destino_id);
+
+-- Períodos de cada dueña: desde inclusivo, hasta exclusivo; hasta vacío = vigente.
+CREATE TABLE flota.vehiculo_propiedad (
+    propiedad_id BIGSERIAL PRIMARY KEY,
+    vehiculo_id  BIGINT NOT NULL,
+    org_id       BIGINT NOT NULL,
+    desde        DATE NOT NULL DEFAULT '-infinity',
+    hasta        DATE,
+    traslado_id  BIGINT REFERENCES flota.traslado_vehiculo(traslado_id),
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT fk_propiedad_vehiculo_org FOREIGN KEY (org_id, vehiculo_id) REFERENCES flota.vehiculo_org (org_id, vehiculo_id),
+    CONSTRAINT ck_propiedad_rango CHECK (hasta IS NULL OR hasta > desde),
+    CONSTRAINT ex_propiedad_solape EXCLUDE USING gist
+        (vehiculo_id WITH =, daterange(desde, hasta, '[)') WITH &&)
+);
+CREATE UNIQUE INDEX uq_propiedad_vigente ON flota.vehiculo_propiedad(vehiculo_id) WHERE hasta IS NULL;
+CREATE INDEX ix_propiedad_org ON flota.vehiculo_propiedad(org_id, vehiculo_id);
+
+-- vehiculo.org_id = la dueña actual; diferida porque el trigger de la moto crea su fila de vehiculo_org.
+ALTER TABLE flota.vehiculo ADD CONSTRAINT fk_vehiculo_org_actual FOREIGN KEY (org_id, vehiculo_id)
+    REFERENCES flota.vehiculo_org (org_id, vehiculo_id) DEFERRABLE INITIALLY DEFERRED;
+
+-- Moto nueva = primer período abierto.
+CREATE OR REPLACE FUNCTION flota.trg_vehiculo_propiedad_inicial()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    INSERT INTO flota.vehiculo_org(org_id, vehiculo_id) VALUES (NEW.org_id, NEW.vehiculo_id);
+    INSERT INTO flota.vehiculo_propiedad(vehiculo_id, org_id) VALUES (NEW.vehiculo_id, NEW.org_id);
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER propiedad_inicial AFTER INSERT ON flota.vehiculo
+    FOR EACH ROW EXECUTE FUNCTION flota.trg_vehiculo_propiedad_inicial();
+
+-- La cooperativa de una moto solo cambia con flota.trasladar_vehiculo().
+CREATE OR REPLACE FUNCTION flota.trg_vehiculo_org_fijo()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.org_id IS DISTINCT FROM OLD.org_id AND current_setting('flota.traslado', true) IS DISTINCT FROM 'si' THEN
+        RAISE EXCEPTION 'La cooperativa del vehículo % solo cambia con flota.trasladar_vehiculo()', OLD.placa;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER org_fijo BEFORE UPDATE OF org_id ON flota.vehiculo
+    FOR EACH ROW EXECUTE FUNCTION flota.trg_vehiculo_org_fijo();
+
+-- Eventos de la moto; solo se agregan, no se editan ni se borran.
+CREATE TABLE flota.vehiculo_evento (
+    evento_id   BIGSERIAL PRIMARY KEY,
+    org_id      BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
+    vehiculo_id BIGINT NOT NULL,
+    tipo        TEXT NOT NULL CONSTRAINT ck_vehiculo_evento_tipo CHECK (tipo IN ('baja','retiro_taller','reemplazo','traslado')),
+    fecha       DATE NOT NULL,
+    motivo      TEXT NOT NULL CONSTRAINT ck_vehiculo_evento_motivo CHECK (btrim(motivo) <> ''),
+    fuente      TEXT NOT NULL CONSTRAINT ck_vehiculo_evento_fuente CHECK (btrim(fuente) <> ''),   -- acta, llamada, panel, sistema...
+    traslado_id BIGINT REFERENCES flota.traslado_vehiculo(traslado_id),
+    created_by  BIGINT REFERENCES registry.usuario(usuario_id),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT fk_vehiculo_evento_vehiculo_id_org FOREIGN KEY (org_id, vehiculo_id) REFERENCES flota.vehiculo_org (org_id, vehiculo_id)
+);
+CREATE INDEX ix_vehiculo_evento_veh ON flota.vehiculo_evento(vehiculo_id, fecha DESC);
+CREATE INDEX ix_vehiculo_evento_traslado ON flota.vehiculo_evento(traslado_id) WHERE traslado_id IS NOT NULL;
+
+CREATE OR REPLACE FUNCTION flota.trg_evento_inmutable()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'Los eventos de la moto no se modifican ni se borran; se agrega uno nuevo';
+END;
+$$;
+CREATE TRIGGER inmutable BEFORE UPDATE OR DELETE ON flota.vehiculo_evento
+    FOR EACH ROW EXECUTE FUNCTION flota.trg_evento_inmutable();
+
+-- Un evento 'traslado' lleva su traslado_id (lo escribe flota.trasladar_vehiculo()); ningún otro tipo lo lleva.
+ALTER TABLE flota.vehiculo_evento ADD CONSTRAINT ck_vehiculo_evento_traslado
+    CHECK ((tipo = 'traslado') = (traslado_id IS NOT NULL));
+
+-- La baja de una moto escribe su evento 'baja'; el motivo sale de set_config('flota.motivo_baja', ..., true).
+CREATE OR REPLACE FUNCTION flota.trg_vehiculo_baja_evento() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE v_motivo text := nullif(btrim(coalesce(current_setting('flota.motivo_baja', true), '')), '');
+BEGIN
+    IF NEW.estado = 'baja' AND OLD.estado IS DISTINCT FROM 'baja'
+       AND NOT EXISTS (SELECT 1 FROM flota.vehiculo_evento WHERE vehiculo_id = NEW.vehiculo_id AND tipo = 'baja') THEN
+        INSERT INTO flota.vehiculo_evento(org_id, vehiculo_id, tipo, fecha, motivo, fuente, created_by)
+        VALUES (NEW.org_id, NEW.vehiculo_id, 'baja',
+                coalesce((NEW.deleted_at AT TIME ZONE 'America/Guayaquil')::date, current_date),
+                coalesce(v_motivo, 'Baja del vehículo'), 'sistema', app.usuario_actual());
+    END IF;
+    RETURN NULL;
+END;
+$$;
+CREATE TRIGGER baja_evento AFTER UPDATE OF estado ON flota.vehiculo
+    FOR EACH ROW EXECUTE FUNCTION flota.trg_vehiculo_baja_evento();
 
 -- Comprobación reutilizable: el vehículo y el conductor de un registro deben estar operativos.
 CREATE OR REPLACE FUNCTION flota.exigir_activos(p_vehiculo bigint, p_conductor bigint, p_exigir_licencia boolean DEFAULT false)
@@ -1932,10 +1952,48 @@ SELECT 'conductor', c.org_id, d.doc_id, d.conductor_id, c.nombre, t.nombre, d.nu
 FROM flota.conductor_documento d JOIN flota.conductor c USING (conductor_id) JOIN flota.tipo_documento t USING (tipo_documento_id)
 WHERE c.activo;
 
+-- Agencias de la cooperativa: cuelgan de org_id; clientes.cliente_agencia queda para la facturación.
+CREATE TABLE flota.agencia (
+    agencia_id BIGSERIAL PRIMARY KEY,
+    org_id     BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
+    nombre     TEXT NOT NULL,   -- Matriz, Manta, Bahía...
+    direccion  TEXT,
+    ciudad     TEXT,
+    provincia  TEXT,
+    lat        NUMERIC(9,6) CONSTRAINT ck_flota_agencia_lat CHECK (lat BETWEEN -90 AND 90),
+    lon        NUMERIC(9,6) CONSTRAINT ck_flota_agencia_lon CHECK (lon BETWEEN -180 AND 180),
+    activo     BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_flota_agencia_nombre UNIQUE (org_id, nombre),
+    CONSTRAINT uq_agencia_org_pk UNIQUE (org_id, agencia_id)
+);
+CREATE INDEX ix_flota_agencia_org ON flota.agencia(org_id);
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON flota.agencia
+    FOR EACH ROW EXECUTE FUNCTION public.trg_set_updated_at();
+
+-- Solo una cooperativa cliente tiene agencias; SECURITY DEFINER para leer registry.organizacion sin su RLS.
+CREATE OR REPLACE FUNCTION flota.trg_agencia_en_cooperativa() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    -- Un cambio que no toca la cooperativa (nombre, dirección, activo) no se vuelve a validar.
+    IF TG_OP = 'UPDATE' AND NEW.org_id = OLD.org_id THEN
+        RETURN NEW;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM registry.organizacion
+                   WHERE org_id = NEW.org_id AND tipo = 'cliente' AND deleted_at IS NULL) THEN
+        RAISE EXCEPTION 'Las agencias son de una cooperativa cliente: la organización % no lo es', NEW.org_id;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER agencia_en_cooperativa BEFORE INSERT OR UPDATE OF org_id ON flota.agencia
+    FOR EACH ROW EXECUTE FUNCTION flota.trg_agencia_en_cooperativa();
+
 CREATE TABLE flota.capacitacion (
     cap_id             BIGSERIAL PRIMARY KEY,
     org_id             BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
-    cliente_agencia_id BIGINT REFERENCES clientes.cliente_agencia(cliente_agencia_id),
+    agencia_id         BIGINT REFERENCES flota.agencia(agencia_id),
     tipo               TEXT NOT NULL,
     nombre             TEXT NOT NULL,
     fecha              DATE NOT NULL,
@@ -1964,8 +2022,8 @@ CREATE TABLE flota.asignacion_vehiculo (
     asignacion_id      BIGSERIAL PRIMARY KEY,
     org_id             BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
     vehiculo_id        BIGINT NOT NULL REFERENCES flota.vehiculo(vehiculo_id),
-    cliente_agencia_id BIGINT REFERENCES clientes.cliente_agencia(cliente_agencia_id),
-    conductor_id       BIGINT REFERENCES flota.conductor(conductor_id),
+    agencia_id         BIGINT REFERENCES flota.agencia(agencia_id),
+    conductor_id       BIGINT REFERENCES flota.conductor(conductor_id),   -- opcional: una moto puede estar sin conductor
     fecha_inicio       DATE NOT NULL,
     fecha_fin          DATE,
     motivo_cambio      TEXT,
@@ -2011,8 +2069,7 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON flota.geocerca
     FOR EACH ROW EXECUTE FUNCTION public.trg_set_updated_at();
 CREATE UNIQUE INDEX uq_geocerca_traccar ON flota.geocerca(org_id, traccar_geofence_id) WHERE traccar_geofence_id IS NOT NULL;
 
--- Eventos de Traccar. vehiculo_id puede ser NULL: un GPS que aún no se enlazó
--- no pierde sus alertas; el worker guarda el device y se enlaza después.
+-- Eventos de Traccar; vehiculo_id puede ser NULL hasta que el GPS se enlace.
 CREATE TABLE flota.alerta_rastreo (
     alerta_id         BIGSERIAL PRIMARY KEY,
     org_id            BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
@@ -2044,7 +2101,7 @@ CREATE TABLE flota.viaje (
     org_id             BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
     vehiculo_id        BIGINT NOT NULL REFERENCES flota.vehiculo(vehiculo_id),
     conductor_id       BIGINT REFERENCES flota.conductor(conductor_id),
-    cliente_agencia_id BIGINT REFERENCES clientes.cliente_agencia(cliente_agencia_id),
+    agencia_id         BIGINT REFERENCES flota.agencia(agencia_id),
     km_inicio          INT CONSTRAINT ck_viaje_km_inicio CHECK (km_inicio >= 0),
     km_fin             INT CONSTRAINT ck_viaje_km_fin CHECK (km_fin >= km_inicio),
     origen             TEXT,
@@ -2131,7 +2188,7 @@ CREATE TABLE flota.mantenimiento_ejecutado (
     org_id        BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
     vehiculo_id   BIGINT NOT NULL REFERENCES flota.vehiculo(vehiculo_id),
     regla_id      BIGINT REFERENCES flota.regla_mantenimiento(regla_id),
-    orden_id      BIGINT REFERENCES inventario.orden_trabajo(orden_id),
+    orden_id      BIGINT REFERENCES ordenes.orden_trabajo(orden_id),
     km_ejecucion  INT NOT NULL CONSTRAINT ck_mant_km CHECK (km_ejecucion >= 0),
     fecha         DATE NOT NULL DEFAULT CURRENT_DATE,
     proximo_km    INT,    -- los calcula la base desde la regla
@@ -2171,7 +2228,7 @@ BEGIN
     RETURN NULL;
 END;
 $$;
-CREATE TRIGGER ot_registra_mantenimiento AFTER UPDATE OF estado ON inventario.orden_trabajo
+CREATE TRIGGER ot_registra_mantenimiento AFTER UPDATE OF estado ON ordenes.orden_trabajo
     FOR EACH ROW WHEN (NEW.estado = 'cerrada' AND OLD.estado <> 'cerrada')
     EXECUTE FUNCTION flota.trg_ot_registra_mantenimiento();
 
@@ -2198,9 +2255,7 @@ FROM reglas r LEFT JOIN ultimo u ON u.vehiculo_id = r.vehiculo_id AND u.regla_id
 WHERE r.prioridad = 1;
 
 
--- Historial de lecturas de odómetro por vehículo (RF-14).
--- El GPS manda salvo retroceso o salto; esos se marcan como incoherentes y no
--- actualizan vehiculo.km_actuales.
+-- Lecturas de odómetro por vehículo (RF-14); retrocesos y saltos se marcan incoherentes y no actualizan km_actuales.
 CREATE TABLE flota.odometro (
     odometro_id   BIGSERIAL PRIMARY KEY,
     org_id        BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
@@ -2211,8 +2266,7 @@ CREATE TABLE flota.odometro (
     reportado_por BIGINT REFERENCES registry.usuario(usuario_id),
     foto_url      TEXT,
     verificado    BOOLEAN NOT NULL DEFAULT FALSE,
-    -- TRUE cuando el km retrocede o da un salto inverosímil respecto al último GPS;
-    -- estos registros se conservan para auditoría pero no actualizan km_actuales.
+    -- TRUE si el km retrocede o salta; se conserva para auditoría y no actualiza km_actuales.
     incoherente   BOOLEAN NOT NULL DEFAULT FALSE,
     nota          TEXT,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -2220,9 +2274,7 @@ CREATE TABLE flota.odometro (
 );
 CREATE INDEX ix_odometro_vehiculo_fecha ON flota.odometro(vehiculo_id, fecha DESC);
 
--- Trigger: si la lectura no es incoherente y supera el km_actuales del vehículo,
--- lo actualiza; si lo supera el GPS pero bajó respecto a la lectura anterior GPS,
--- la marca como incoherente automáticamente.
+-- Actualiza vehiculo.km_actuales si la lectura es coherente y mayor; marca incoherente un GPS que bajó.
 CREATE OR REPLACE FUNCTION flota.trg_odometro_km()
 RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE v_km_actual INT; v_km_ant_gps INT;
@@ -2248,39 +2300,34 @@ $$;
 CREATE TRIGGER odometro_km BEFORE INSERT ON flota.odometro
     FOR EACH ROW EXECUTE FUNCTION flota.trg_odometro_km();
 
--- Novedades de conductores o unidades (RF-18/19/20).
--- Origen: acta del proveedor, WhatsApp, orden de trabajo o registro manual.
--- Se cierra indicando la orden que resuelve el problema.
+-- Novedades de conductores o unidades (RF-18/19/20); se cierran con la orden que las resuelve.
 CREATE TABLE flota.novedad (
     novedad_id       BIGSERIAL PRIMARY KEY,
     org_id           BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
-    vehiculo_id      BIGINT REFERENCES flota.vehiculo(vehiculo_id),
-    conductor_id     BIGINT REFERENCES flota.conductor(conductor_id),
+    vehiculo_id      BIGINT NOT NULL REFERENCES flota.vehiculo(vehiculo_id),   -- siempre ligada a una moto
+    conductor_id     BIGINT REFERENCES flota.conductor(conductor_id),           -- opcional
     fecha            DATE NOT NULL DEFAULT CURRENT_DATE,
     descripcion      TEXT NOT NULL,
-    urgencia         TEXT NOT NULL DEFAULT 'normal'
-                          CONSTRAINT ck_novedad_urgencia CHECK (urgencia IN ('baja','normal','alta','critica')),
+    urgencia         TEXT NOT NULL DEFAULT 'rutina'
+                          CONSTRAINT ck_novedad_urgencia CHECK (urgencia IN ('emergencia','rutina')),
     repuesto_sug_id  BIGINT REFERENCES inventario.producto(producto_id),   -- repuesto sugerido para resolverla
     origen           TEXT CONSTRAINT ck_novedad_origen CHECK (origen IN ('acta','whatsapp','orden','manual')),
     estado           TEXT NOT NULL DEFAULT 'abierta'
                           CONSTRAINT ck_novedad_estado CHECK (estado IN ('abierta','cerrada')),
-    orden_cierre_id  BIGINT REFERENCES inventario.orden_trabajo(orden_id),
+    orden_cierre_id  BIGINT REFERENCES ordenes.orden_trabajo(orden_id),
     cerrado_por      BIGINT REFERENCES registry.usuario(usuario_id),
     cerrado_en       TIMESTAMPTZ,
     created_by       BIGINT REFERENCES registry.usuario(usuario_id),
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ck_novedad_cierre CHECK (
-        (estado = 'cerrada') = (cerrado_en IS NOT NULL)),
-    CONSTRAINT ck_novedad_sujeto CHECK (vehiculo_id IS NOT NULL OR conductor_id IS NOT NULL)
+        (estado = 'cerrada') = (cerrado_en IS NOT NULL))
 );
 CREATE INDEX ix_novedad_org_estado ON flota.novedad(org_id, estado) WHERE estado = 'abierta';
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON flota.novedad
     FOR EACH ROW EXECUTE FUNCTION public.trg_set_updated_at();
 
--- Aceite que usa cada modelo de moto (XTZ 125 -> Ipone Katana, Pasola XC115B -> Motul Scooter).
--- Se empareja con flota.vehiculo.modelo sin distinguir mayúsculas. tipo_vehiculo no sirve para
--- esto: es la categoría (moto, auto, ...) y no distingue modelos.
+-- Aceite de cada modelo de moto; se empareja con flota.vehiculo.modelo sin distinguir mayúsculas.
 CREATE TABLE flota.modelo_lubricante (
     modelo_lubricante_id BIGSERIAL PRIMARY KEY,
     org_id      BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
@@ -2289,6 +2336,25 @@ CREATE TABLE flota.modelo_lubricante (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT uq_modelo_lubricante UNIQUE (org_id, modelo)
 );
+
+-- Fuentes de las dos vistas siguientes: leen la historia completa de la moto; su dueño debe ser superusuario o BYPASSRLS.
+CREATE VIEW flota.v_cambio_aceite_moto WITH (security_barrier = true) AS
+SELECT me.vehiculo_id, me.mant_id, me.km_ejecucion, me.fecha
+FROM flota.mantenimiento_ejecutado me
+JOIN flota.regla_mantenimiento rm ON rm.regla_id = me.regla_id
+JOIN flota.tipo_servicio ts ON ts.tipo_servicio_id = rm.tipo_servicio_id
+JOIN flota.vehiculo v ON v.vehiculo_id = me.vehiculo_id
+WHERE ts.nombre ILIKE '%aceite%' AND (v.org_id = (SELECT app.org_actual()) OR (SELECT app.es_plataforma()));
+
+CREATE VIEW flota.v_medicion_llanta_moto WITH (security_barrier = true) AS
+SELECT ot.vehiculo_id, ot.org_id, date_trunc('day', ot.fecha_cierre)::date AS fecha,
+       ot.km_cierre AS km, ot.mm_llanta_del, ot.mm_llanta_tra
+FROM ordenes.orden_trabajo ot
+JOIN flota.vehiculo v ON v.vehiculo_id = ot.vehiculo_id
+WHERE ot.estado = 'cerrada'
+  AND (ot.mm_llanta_del IS NOT NULL OR ot.mm_llanta_tra IS NOT NULL)
+  AND ot.km_cierre IS NOT NULL
+  AND (v.org_id = (SELECT app.org_actual()) OR (SELECT app.es_plataforma()));
 
 -- Estado del aceite por vehículo: km y días restantes, texto corto (RF-15/16).
 -- Lee ciclo_km, ciclo_dias y aviso_pct desde comun.parametro.
@@ -2301,13 +2367,9 @@ WITH params AS (
     FROM comun.parametro WHERE clave IN ('ciclo_km','ciclo_dias','aviso_pct')
 ),
 ultimo_cambio AS (
-    SELECT DISTINCT ON (me.vehiculo_id)
-        me.vehiculo_id, me.km_ejecucion, me.fecha
-    FROM flota.mantenimiento_ejecutado me
-    JOIN flota.regla_mantenimiento rm USING (regla_id)
-    JOIN flota.tipo_servicio ts USING (tipo_servicio_id)
-    WHERE ts.nombre ILIKE '%aceite%'
-    ORDER BY me.vehiculo_id, me.fecha DESC, me.mant_id DESC
+    SELECT DISTINCT ON (vehiculo_id) vehiculo_id, km_ejecucion, fecha
+    FROM flota.v_cambio_aceite_moto
+    ORDER BY vehiculo_id, fecha DESC, mant_id DESC
 )
 SELECT
     v.vehiculo_id, v.placa, v.modelo, v.org_id, v.km_actuales,
@@ -2337,14 +2399,8 @@ WHERE v.deleted_at IS NULL;
 -- Compara pares consecutivos de mediciones para calcular mm por km.
 CREATE VIEW flota.v_tendencia_llantas WITH (security_invoker = true) AS
 WITH med AS (
-    SELECT ot.vehiculo_id, ot.org_id,
-           date_trunc('day', ot.fecha_cierre)::date AS fecha,
-           ot.km_cierre  AS km,
-           ot.mm_llanta_del, ot.mm_llanta_tra
-    FROM inventario.orden_trabajo ot
-    WHERE ot.estado = 'cerrada'
-      AND (ot.mm_llanta_del IS NOT NULL OR ot.mm_llanta_tra IS NOT NULL)
-      AND ot.km_cierre IS NOT NULL
+    SELECT vehiculo_id, org_id, fecha, km, mm_llanta_del, mm_llanta_tra
+    FROM flota.v_medicion_llanta_moto
 ),
 pares AS (
     SELECT vehiculo_id, org_id, fecha, km, mm_llanta_del, mm_llanta_tra,
@@ -2469,7 +2525,7 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON incidentes.siniestro
 -- =====================================================================
 -- FK diferidas (referencias cruzadas entre esquemas)
 -- =====================================================================
-ALTER TABLE inventario.orden_trabajo
+ALTER TABLE ordenes.orden_trabajo
     ADD CONSTRAINT fk_ot_vehiculo      FOREIGN KEY (vehiculo_id)      REFERENCES flota.vehiculo(vehiculo_id),
     ADD CONSTRAINT fk_ot_tipo_servicio FOREIGN KEY (tipo_servicio_id) REFERENCES flota.tipo_servicio(tipo_servicio_id),
     ADD CONSTRAINT fk_ot_conductor     FOREIGN KEY (conductor_id)     REFERENCES flota.conductor(conductor_id);
@@ -2485,9 +2541,9 @@ BEGIN
         ('clientes','cliente','cliente_id'), ('clientes','contrato','contrato_id'), ('clientes','comprobante','comprobante_id'),
         ('clientes','pago_cliente','pago_id'), ('clientes','retencion','retencion_id'),
         ('inventario','producto','producto_id'), ('inventario','bodega','bodega_id'), ('inventario','compra','compra_id'),
-        ('inventario','movimiento','movimiento_id'), ('inventario','conteo','conteo_id'), ('inventario','orden_trabajo','orden_id'),
+        ('inventario','movimiento','movimiento_id'), ('inventario','conteo','conteo_id'), ('ordenes','orden_trabajo','orden_id'),
         ('flota','vehiculo','vehiculo_id'), ('flota','conductor','conductor_id'), ('flota','asignacion_vehiculo','asignacion_id'),
-        ('flota','integracion_traccar','integracion_id'),
+        ('flota','integracion_traccar','integracion_id'), ('flota','traslado_vehiculo','traslado_id'),
         ('incidentes','incidente','incidente_id'), ('incidentes','siniestro','siniestro_id')
     ) AS v(esquema, tabla, pk)
     LOOP
@@ -2519,10 +2575,7 @@ END $$;
 
 -- =====================================================================
 -- Claves foráneas compuestas (org_id, id): padre e hijo de la misma organización
--- RLS filtra lo que se ve, pero la comprobación de una FK ignora RLS: una fila
--- propia podría apuntar por id a una fila ajena. Con la FK compuesta, el motor
--- exige que el org_id del hijo coincida con el del padre. Cada FK simple se
--- reemplaza por la compuesta; el padre recibe UNIQUE (org_id, pk).
+-- RLS no cubre la comprobación de una FK; la FK compuesta exige que el org_id del hijo coincida con el del padre.
 -- =====================================================================
 DO $$
 DECLARE r record; v_pk text; v_fk text;
@@ -2552,7 +2605,7 @@ BEGIN
         ('inventario.movimiento',        'bodega_origen_id',   'inventario.bodega',          'bodega_id'),
         ('inventario.movimiento',        'bodega_destino_id',  'inventario.bodega',          'bodega_id'),
         ('inventario.movimiento',        'compra_id',          'inventario.compra',          'compra_id'),
-        ('inventario.movimiento',        'orden_id',           'inventario.orden_trabajo',   'orden_id'),
+        ('inventario.movimiento',        'orden_id',           'ordenes.orden_trabajo',   'orden_id'),
         ('inventario.movimiento',        'conteo_id',          'inventario.conteo',          'conteo_id'),
         ('inventario.movimiento',        'creado_por',         'registry.usuario',            'usuario_id'),
         ('inventario.movimiento',        'confirmado_por',     'registry.usuario',            'usuario_id'),
@@ -2560,47 +2613,37 @@ BEGIN
         ('inventario.conteo',            'bodega_id',          'inventario.bodega',          'bodega_id'),
         ('inventario.conteo',            'contado_por',        'registry.usuario',            'usuario_id'),
         ('inventario.conteo',            'aprobado_por',       'registry.usuario',            'usuario_id'),
-        ('inventario.orden_trabajo',     'vehiculo_id',        'flota.vehiculo',             'vehiculo_id'),
-        ('inventario.orden_trabajo',     'tecnico_id',         'registry.usuario',            'usuario_id'),
-        ('inventario.orden_trabajo',     'maleta_id',          'inventario.bodega',          'bodega_id'),
-        ('inventario.orden_trabajo',     'conductor_id',       'flota.conductor',            'conductor_id'),
+        ('ordenes.orden_trabajo',     'tecnico_id',         'registry.usuario',            'usuario_id'),
+        ('ordenes.orden_trabajo',     'maleta_id',          'inventario.bodega',          'bodega_id'),
+        ('ordenes.orden_trabajo',     'conductor_id',       'flota.conductor',            'conductor_id'),
         ('inventario.solicitud_compra',  'solicitante_id',     'registry.usuario',            'usuario_id'),
         ('inventario.solicitud_compra',  'aprobado_por',       'registry.usuario',            'usuario_id'),
         ('inventario.solicitud_compra',  'compra_id',          'inventario.compra',          'compra_id'),
-        ('flota.capacitacion',           'cliente_agencia_id', 'clientes.cliente_agencia',   'cliente_agencia_id'),
-        ('flota.asignacion_vehiculo',    'vehiculo_id',        'flota.vehiculo',             'vehiculo_id'),
-        ('flota.asignacion_vehiculo',    'cliente_agencia_id', 'clientes.cliente_agencia',   'cliente_agencia_id'),
+        ('flota.capacitacion',           'agencia_id',         'flota.agencia',              'agencia_id'),
+        ('flota.asignacion_vehiculo',    'agencia_id',         'flota.agencia',              'agencia_id'),
         ('flota.asignacion_vehiculo',    'conductor_id',       'flota.conductor',            'conductor_id'),
-        ('flota.alerta_rastreo',         'vehiculo_id',        'flota.vehiculo',             'vehiculo_id'),
         ('flota.alerta_rastreo',         'geocerca_id',        'flota.geocerca',             'geocerca_id'),
         ('flota.alerta_rastreo',         'atendida_por',       'registry.usuario',            'usuario_id'),
-        ('flota.viaje',                  'vehiculo_id',        'flota.vehiculo',             'vehiculo_id'),
         ('flota.viaje',                  'conductor_id',       'flota.conductor',            'conductor_id'),
-        ('flota.viaje',                  'cliente_agencia_id', 'clientes.cliente_agencia',   'cliente_agencia_id'),
-        ('flota.llenado_combustible',    'vehiculo_id',        'flota.vehiculo',             'vehiculo_id'),
+        ('flota.viaje',                  'agencia_id',         'flota.agencia',              'agencia_id'),
         ('flota.llenado_combustible',    'conductor_id',       'flota.conductor',            'conductor_id'),
-        ('flota.mantenimiento_ejecutado','vehiculo_id',        'flota.vehiculo',             'vehiculo_id'),
         ('flota.mantenimiento_ejecutado','regla_id',           'flota.regla_mantenimiento',  'regla_id'),
-        ('flota.mantenimiento_ejecutado','orden_id',           'inventario.orden_trabajo',   'orden_id'),
+        ('flota.mantenimiento_ejecutado','orden_id',           'ordenes.orden_trabajo',   'orden_id'),
         ('incidentes.incidente',         'cliente_id',         'clientes.cliente',           'cliente_id'),
         ('incidentes.incidente',         'cliente_agencia_id', 'clientes.cliente_agencia',   'cliente_agencia_id'),
-        ('incidentes.incidente',         'vehiculo_id',        'flota.vehiculo',             'vehiculo_id'),
         ('incidentes.incidente',         'conductor_id',       'flota.conductor',            'conductor_id'),
         ('incidentes.incidente',         'detectado_por',      'registry.usuario',            'usuario_id'),
         ('incidentes.siniestro',         'incidente_id',       'incidentes.incidente',       'incidente_id'),
-        ('incidentes.siniestro',         'vehiculo_id',        'flota.vehiculo',             'vehiculo_id'),
         -- v3.1
         ('comun.informe',                'archivo_id',         'comun.archivo',              'archivo_id'),
         ('comun.informe',                'created_by',         'registry.usuario',            'usuario_id'),
         ('comun.cierre_mes',             'cerrado_por',        'registry.usuario',            'usuario_id'),
         ('comun.cierre_mes',             'acta_archivo_id',    'comun.archivo',              'archivo_id'),
-        ('inventario.orden_trabajo',     'acta_archivo_id',    'comun.archivo',              'archivo_id'),
-        ('flota.odometro',               'vehiculo_id',        'flota.vehiculo',             'vehiculo_id'),
+        ('ordenes.orden_trabajo',     'acta_archivo_id',    'comun.archivo',              'archivo_id'),
         ('flota.odometro',               'reportado_por',      'registry.usuario',            'usuario_id'),
-        ('flota.novedad',                'vehiculo_id',        'flota.vehiculo',             'vehiculo_id'),
         ('flota.novedad',                'conductor_id',       'flota.conductor',            'conductor_id'),
         ('flota.novedad',                'repuesto_sug_id',    'inventario.producto',        'producto_id'),
-        ('flota.novedad',                'orden_cierre_id',    'inventario.orden_trabajo',   'orden_id'),
+        ('flota.novedad',                'orden_cierre_id',    'ordenes.orden_trabajo',   'orden_id'),
         ('flota.novedad',                'cerrado_por',        'registry.usuario',            'usuario_id'),
         ('flota.novedad',                'created_by',         'registry.usuario',            'usuario_id'),
         ('flota.modelo_lubricante',      'producto_id',        'inventario.producto',        'producto_id')
@@ -2620,18 +2663,201 @@ BEGIN
                        r.hijo, 'fk_' || split_part(r.hijo, '.', 2) || '_' || r.columna || '_org', r.columna, r.padre, r.pk);
     END LOOP;
 END $$;
--- Las FK diferidas de orden_trabajo tenían nombre propio: fk_ot_vehiculo y fk_ot_conductor ya
--- fueron reemplazadas arriba; fk_ot_tipo_servicio se queda (tipo_servicio es catálogo global).
-ALTER TABLE inventario.orden_trabajo DROP CONSTRAINT IF EXISTS fk_ot_vehiculo, DROP CONSTRAINT IF EXISTS fk_ot_conductor;
+-- fk_ot_vehiculo y fk_ot_conductor se reemplazaron arriba; fk_ot_tipo_servicio se queda (catálogo global).
+ALTER TABLE ordenes.orden_trabajo DROP CONSTRAINT IF EXISTS fk_ot_vehiculo, DROP CONSTRAINT IF EXISTS fk_ot_conductor;
 ALTER TABLE inventario.kardex     DROP CONSTRAINT IF EXISTS fk_kardex_movimiento;
 ALTER TABLE inventario.movimiento DROP CONSTRAINT IF EXISTS fk_movimiento_orden, DROP CONSTRAINT IF EXISTS fk_movimiento_conteo;
+
+-- =====================================================================
+-- Flota: las llaves compuestas de la moto se anclan en vehiculo_org (3.3)
+-- Trasladar la moto no toca la historia de las cooperativas anteriores.
+-- =====================================================================
+DO $$
+DECLARE t text;
+BEGIN
+    FOREACH t IN ARRAY ARRAY['ordenes.orden_trabajo','flota.asignacion_vehiculo','flota.alerta_rastreo','flota.viaje',
+                             'flota.llenado_combustible','flota.mantenimiento_ejecutado','flota.odometro','flota.novedad',
+                             'incidentes.incidente','incidentes.siniestro'] LOOP
+        EXECUTE format('ALTER TABLE %s DROP CONSTRAINT IF EXISTS %I', t, split_part(t, '.', 2) || '_vehiculo_id_fkey');
+        EXECUTE format('ALTER TABLE %s ADD CONSTRAINT %I FOREIGN KEY (org_id, vehiculo_id) REFERENCES flota.vehiculo_org (org_id, vehiculo_id)',
+                       t, 'fk_' || split_part(t, '.', 2) || '_vehiculo_id_org');
+    END LOOP;
+END $$;
+
+-- Un hecho nuevo debe caer en un período en que la organización tenía la moto; en uno cerrado solo escribe SERLOGIN.
+CREATE OR REPLACE FUNCTION flota.trg_en_propiedad()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE v_fecha date; v_per record;
+BEGIN
+    IF NEW.vehiculo_id IS NULL THEN RETURN NEW; END IF;
+    -- IF separados y no un CASE: PL/pgSQL valida todos los campos de un CASE aunque la rama no se use
+    IF TG_TABLE_NAME = 'orden_trabajo' THEN
+        v_fecha := (NEW.fecha_apertura AT TIME ZONE 'America/Guayaquil')::date;
+    ELSIF TG_TABLE_NAME IN ('odometro','novedad','mantenimiento_ejecutado','vehiculo_evento','siniestro') THEN
+        v_fecha := NEW.fecha;
+    ELSIF TG_TABLE_NAME = 'asignacion_vehiculo' THEN
+        v_fecha := NEW.fecha_inicio;
+    ELSIF TG_TABLE_NAME = 'llenado_combustible' THEN
+        v_fecha := (NEW.fecha AT TIME ZONE 'America/Guayaquil')::date;
+    ELSIF TG_TABLE_NAME = 'viaje' THEN
+        v_fecha := (NEW.inicio_at AT TIME ZONE 'America/Guayaquil')::date;
+    ELSIF TG_TABLE_NAME = 'alerta_rastreo' THEN
+        v_fecha := (NEW.ocurrido_en AT TIME ZONE 'America/Guayaquil')::date;
+    ELSIF TG_TABLE_NAME = 'incidente' THEN
+        v_fecha := (NEW.detectado_en AT TIME ZONE 'America/Guayaquil')::date;
+    END IF;
+    IF v_fecha IS NULL THEN
+        RAISE EXCEPTION 'trg_en_propiedad no conoce la fecha de la tabla %', TG_TABLE_NAME;
+    END IF;
+    SELECT p.hasta INTO v_per FROM flota.vehiculo_propiedad p
+     WHERE p.vehiculo_id = NEW.vehiculo_id AND p.org_id = NEW.org_id
+       AND v_fecha >= p.desde AND (p.hasta IS NULL OR v_fecha < p.hasta);
+    IF NOT FOUND THEN
+        -- si la organización nunca tuvo la moto, se deja que la llave compuesta lo rechace con su nombre
+        IF EXISTS (SELECT 1 FROM flota.vehiculo_org vo WHERE vo.vehiculo_id = NEW.vehiculo_id AND vo.org_id = NEW.org_id) THEN
+            RAISE EXCEPTION 'La organización % no tenía el vehículo % el %', NEW.org_id, NEW.vehiculo_id, v_fecha;
+        END IF;
+    ELSIF v_per.hasta IS NOT NULL AND NOT app.es_plataforma() THEN
+        RAISE EXCEPTION 'El período del vehículo % en la organización % ya está cerrado: solo SERLOGIN registra hechos de una moto que ya no es suya',
+            NEW.vehiculo_id, NEW.org_id;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+DO $$
+DECLARE t text;
+BEGIN
+    FOREACH t IN ARRAY ARRAY['ordenes.orden_trabajo','flota.asignacion_vehiculo','flota.alerta_rastreo','flota.viaje',
+                             'flota.llenado_combustible','flota.mantenimiento_ejecutado','flota.odometro','flota.novedad',
+                             'flota.vehiculo_evento','incidentes.incidente','incidentes.siniestro'] LOOP
+        EXECUTE format('CREATE TRIGGER en_propiedad BEFORE INSERT ON %s FOR EACH ROW EXECUTE FUNCTION flota.trg_en_propiedad()', t);
+    END LOOP;
+END $$;
+-- También al cambiar la fecha, la moto o la organización de un hecho ya guardado.
+DO $$
+DECLARE r record;
+BEGIN
+    FOR r IN SELECT * FROM (VALUES
+        ('ordenes.orden_trabajo','fecha_apertura'), ('flota.asignacion_vehiculo','fecha_inicio'),
+        ('flota.alerta_rastreo','ocurrido_en'), ('flota.viaje','inicio_at'),
+        ('flota.llenado_combustible','fecha'), ('flota.mantenimiento_ejecutado','fecha'),
+        ('flota.odometro','fecha'), ('flota.novedad','fecha'),
+        ('incidentes.incidente','detectado_en'), ('incidentes.siniestro','fecha')
+    ) AS v(tabla, columna)
+    LOOP
+        EXECUTE format($t$CREATE TRIGGER en_propiedad_upd BEFORE UPDATE ON %s FOR EACH ROW
+                          WHEN (OLD.org_id IS DISTINCT FROM NEW.org_id OR OLD.vehiculo_id IS DISTINCT FROM NEW.vehiculo_id
+                                OR OLD.%I IS DISTINCT FROM NEW.%I)
+                          EXECUTE FUNCTION flota.trg_en_propiedad()$t$, r.tabla, r.columna, r.columna);
+    END LOOP;
+END $$;
+
+-- Traslada la moto a otra organización en una transacción; solo SERLOGIN; devuelve el id del traslado.
+CREATE OR REPLACE FUNCTION flota.trasladar_vehiculo(p_vehiculo bigint, p_org_destino bigint,
+                                                    p_fecha date DEFAULT current_date, p_motivo text DEFAULT NULL)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE v record; v_traslado bigint; v_desde date; v_mismo_gps boolean;
+BEGIN
+    IF NOT app.es_plataforma() THEN
+        RAISE EXCEPTION 'Solo SERLOGIN puede trasladar vehículos entre cooperativas';
+    END IF;
+    IF p_motivo IS NULL OR btrim(p_motivo) = '' THEN RAISE EXCEPTION 'El traslado necesita un motivo'; END IF;
+    IF p_fecha IS NULL OR p_fecha > current_date THEN RAISE EXCEPTION 'La fecha efectiva no puede ser futura'; END IF;
+
+    SELECT * INTO v FROM flota.vehiculo WHERE vehiculo_id = p_vehiculo FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'El vehículo % no existe', p_vehiculo; END IF;
+    IF v.deleted_at IS NOT NULL THEN RAISE EXCEPTION 'El vehículo % está dado de baja y no se traslada', v.placa; END IF;
+    IF v.org_id = p_org_destino THEN RAISE EXCEPTION 'El vehículo % ya pertenece a esa organización', v.placa; END IF;
+    -- el destino es una cooperativa cliente o SERLOGIN (devolver la moto a su stock); no otras organizaciones
+    IF NOT EXISTS (SELECT 1 FROM registry.organizacion WHERE org_id = p_org_destino AND estado = 'activa'
+                   AND deleted_at IS NULL AND tipo IN ('cliente','serlogin')) THEN
+        RAISE EXCEPTION 'La organización destino % no existe, no está activa o no es una cooperativa ni SERLOGIN', p_org_destino;
+    END IF;
+    IF EXISTS (SELECT 1 FROM ordenes.orden_trabajo WHERE vehiculo_id = p_vehiculo AND estado IN ('abierta','en_proceso')) THEN
+        RAISE EXCEPTION 'El vehículo % tiene una orden de trabajo abierta; ciérrela antes de trasladarlo', v.placa;
+    END IF;
+    IF EXISTS (SELECT 1 FROM flota.viaje WHERE vehiculo_id = p_vehiculo AND fin_at IS NULL) THEN
+        RAISE EXCEPTION 'El vehículo % tiene un viaje abierto; ciérrelo antes de trasladarlo', v.placa;
+    END IF;
+
+    SELECT desde INTO v_desde FROM flota.vehiculo_propiedad WHERE vehiculo_id = p_vehiculo AND hasta IS NULL;
+    IF p_fecha <= v_desde THEN
+        RAISE EXCEPTION 'La fecha efectiva debe ser posterior al inicio del período actual (%)', v_desde;
+    END IF;
+    -- si la cooperativa de origen ya tiene hechos desde esa fecha, quedarían fuera de su período
+    IF EXISTS (SELECT 1 FROM flota.odometro WHERE vehiculo_id = p_vehiculo AND org_id = v.org_id AND fecha >= p_fecha
+               UNION ALL SELECT 1 FROM flota.mantenimiento_ejecutado WHERE vehiculo_id = p_vehiculo AND org_id = v.org_id AND fecha >= p_fecha
+               UNION ALL SELECT 1 FROM flota.novedad WHERE vehiculo_id = p_vehiculo AND org_id = v.org_id AND fecha >= p_fecha
+               UNION ALL SELECT 1 FROM ordenes.orden_trabajo WHERE vehiculo_id = p_vehiculo AND org_id = v.org_id
+                          AND (fecha_apertura AT TIME ZONE 'America/Guayaquil')::date >= p_fecha) THEN
+        RAISE EXCEPTION 'La cooperativa de origen ya tiene registros del vehículo % desde el %; use una fecha posterior', v.placa, p_fecha;
+    END IF;
+
+    -- el GPS solo se conserva si ambas cooperativas usan el mismo servidor Traccar
+    v_mismo_gps := EXISTS (SELECT 1 FROM flota.integracion_traccar a JOIN flota.integracion_traccar b ON b.base_url = a.base_url
+                           WHERE a.org_id = v.org_id AND b.org_id = p_org_destino)
+                   AND NOT EXISTS (SELECT 1 FROM flota.vehiculo x WHERE x.org_id = p_org_destino AND x.traccar_device_id = v.traccar_device_id
+                                   AND x.deleted_at IS NULL);
+
+    UPDATE flota.asignacion_vehiculo SET fecha_fin = greatest(fecha_inicio, p_fecha - 1)
+     WHERE vehiculo_id = p_vehiculo AND fecha_fin IS NULL;
+
+    INSERT INTO flota.traslado_vehiculo(vehiculo_id, org_origen_id, org_destino_id, fecha_efectiva, km_al_traslado, motivo,
+                                        solicitado_por, ejecutado_por)
+    VALUES (p_vehiculo, v.org_id, p_org_destino, p_fecha, v.km_actuales, btrim(p_motivo), app.usuario_actual(), app.usuario_actual())
+    RETURNING traslado_id INTO v_traslado;
+
+    INSERT INTO flota.vehiculo_org(org_id, vehiculo_id) VALUES (p_org_destino, p_vehiculo) ON CONFLICT DO NOTHING;
+    UPDATE flota.vehiculo_propiedad SET hasta = p_fecha WHERE vehiculo_id = p_vehiculo AND hasta IS NULL;
+    INSERT INTO flota.vehiculo_propiedad(vehiculo_id, org_id, desde, traslado_id) VALUES (p_vehiculo, p_org_destino, p_fecha, v_traslado);
+
+    PERFORM set_config('flota.traslado', 'si', true);
+    UPDATE flota.vehiculo SET org_id = p_org_destino,
+                              traccar_device_id = CASE WHEN v_mismo_gps THEN traccar_device_id END
+     WHERE vehiculo_id = p_vehiculo;
+    PERFORM set_config('flota.traslado', '', true);
+
+    INSERT INTO flota.vehiculo_evento(org_id, vehiculo_id, tipo, fecha, motivo, fuente, traslado_id, created_by)
+    VALUES (p_org_destino, p_vehiculo, 'traslado', p_fecha, btrim(p_motivo), 'sistema', v_traslado, app.usuario_actual());
+
+    RETURN v_traslado;
+END;
+$$;
+REVOKE ALL ON FUNCTION flota.trasladar_vehiculo(bigint, bigint, date, text) FROM PUBLIC;
+
+-- Historial técnico que acompaña a la moto aunque lo haya generado una cooperativa anterior; su dueño debe ser superusuario o BYPASSRLS.
+CREATE OR REPLACE VIEW flota.v_historial_tecnico_vehiculo WITH (security_barrier = true) AS
+SELECT v.vehiculo_id, 'odometro'::text AS origen, o.fecha, o.km, o.fuente AS detalle, o.org_id
+FROM flota.odometro o JOIN flota.vehiculo v ON v.vehiculo_id = o.vehiculo_id
+WHERE NOT o.incoherente AND (v.org_id = (SELECT app.org_actual()) OR (SELECT app.es_plataforma()))
+UNION ALL
+SELECT v.vehiculo_id, 'mantenimiento', m.fecha, m.km_ejecucion, coalesce(s.nombre, 'mantenimiento'), m.org_id
+FROM flota.mantenimiento_ejecutado m JOIN flota.vehiculo v ON v.vehiculo_id = m.vehiculo_id
+LEFT JOIN flota.regla_mantenimiento r ON r.regla_id = m.regla_id
+LEFT JOIN flota.tipo_servicio s ON s.tipo_servicio_id = r.tipo_servicio_id
+WHERE v.org_id = (SELECT app.org_actual()) OR (SELECT app.es_plataforma())
+UNION ALL
+SELECT v.vehiculo_id, 'orden', (ot.fecha_apertura AT TIME ZONE 'America/Guayaquil')::date,
+       coalesce(ot.km_cierre, ot.km_apertura), ot.numero, ot.org_id
+FROM ordenes.orden_trabajo ot JOIN flota.vehiculo v ON v.vehiculo_id = ot.vehiculo_id
+WHERE ot.estado <> 'anulada' AND (v.org_id = (SELECT app.org_actual()) OR (SELECT app.es_plataforma()))
+UNION ALL
+SELECT v.vehiculo_id, 'novedad_abierta', n.fecha, NULL::int, n.descripcion, n.org_id
+FROM flota.novedad n JOIN flota.vehiculo v ON v.vehiculo_id = n.vehiculo_id
+WHERE n.estado = 'abierta' AND (v.org_id = (SELECT app.org_actual()) OR (SELECT app.es_plataforma()));
+
+-- Ficha mínima de las motos que la organización tuvo y ya no son suyas: sin GPS, km ni estado.
+CREATE VIEW flota.v_vehiculo_anterior WITH (security_barrier = true) AS
+SELECT v.vehiculo_id, v.placa, v.tipo_vehiculo_id, v.marca, v.modelo, v.anio, p.org_id, p.desde, p.hasta
+FROM flota.vehiculo_propiedad p
+JOIN flota.vehiculo v ON v.vehiculo_id = p.vehiculo_id
+WHERE p.hasta IS NOT NULL AND p.org_id = (SELECT app.org_actual()) AND v.org_id <> p.org_id;
 
 -- =====================================================================
 -- Bloqueo de escritura en períodos cerrados (RF-21)
 -- =====================================================================
 
--- Función genérica; la fecha que cuenta depende de la tabla. Si alguien la engancha
--- a otra tabla sin agregar su caso, falla en vez de evaluar el mes equivocado.
+-- Función genérica: si se engancha a otra tabla sin agregar su caso, falla en vez de evaluar el mes equivocado.
 CREATE OR REPLACE FUNCTION comun.trg_bloquear_periodo_cerrado()
 RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE v_fecha DATE; v_mes DATE;
@@ -2656,7 +2882,7 @@ $$;
 
 CREATE TRIGGER bloquear_periodo_cerrado BEFORE INSERT OR UPDATE ON inventario.movimiento
     FOR EACH ROW EXECUTE FUNCTION comun.trg_bloquear_periodo_cerrado();
-CREATE TRIGGER bloquear_periodo_cerrado BEFORE INSERT OR UPDATE ON inventario.orden_trabajo
+CREATE TRIGGER bloquear_periodo_cerrado BEFORE INSERT OR UPDATE ON ordenes.orden_trabajo
     FOR EACH ROW EXECUTE FUNCTION comun.trg_bloquear_periodo_cerrado();
 CREATE TRIGGER bloquear_periodo_cerrado BEFORE INSERT OR UPDATE ON inventario.compra
     FOR EACH ROW EXECUTE FUNCTION comun.trg_bloquear_periodo_cerrado();
@@ -2685,19 +2911,11 @@ INSERT INTO comun.parametro(clave, valor, tipo_dato, descripcion) VALUES
 
 -- =====================================================================
 -- Notas para producción
--- 1. Row-Level Security: db/rls.sql, se carga después de este archivo.
--- 2. El backend NUNCA escribe inventario.kardex ni inventario.stock: crea
---    movimientos y los confirma; la base hace el resto. rls.sql revoca el permiso.
--- 3. Odómetro: insertar en flota.odometro (no UPDATE directo a vehiculo.km_actuales);
---    el trigger trg_odometro_km lo actualiza si la lectura es coherente.
---    Para cambio de tablero (valor retrocede intencionalmente): marcar incoherente=FALSE
---    y agregar nota explicativa; la app puede forzar el UPDATE en vehiculo.km_actuales.
--- 4. Cierre de mes: INSERT en comun.cierre_mes bloquea automáticamente toda escritura
---    retroactiva en movimiento, orden_trabajo, compra y odometro del período cerrado.
--- 5. Al cerrar una OT los repuestos salen SOLO de la maleta del técnico; si no alcanza,
---    el cierre se rechaza. Flujo obligatorio: transferir principal -> maleta (y que el
---    técnico confirme) ANTES de cerrar la orden. Decisión del responsable, 2026-10-20.
--- 6. Cuando exista rrhh.empleado: FK desde registry.usuario.empleado_id y
---    flota.conductor.empleado_id.
+-- 1. RLS: db/rls.sql se carga después de este archivo.
+-- 2. El backend nunca escribe inventario.kardex ni inventario.stock: crea y confirma movimientos.
+-- 3. Odómetro: insertar en flota.odometro; trg_odometro_km actualiza km_actuales si la lectura es coherente.
+-- 4. Cierre de mes: INSERT en comun.cierre_mes bloquea la escritura retroactiva del período.
+-- 5. Una orden consume solo de la maleta del técnico; antes hay que transferir principal -> maleta.
+-- 6. Cuando exista rrhh.empleado: FK desde registry.usuario y flota.conductor.
 -- 7. Traccar es la fuente de verdad del rastreo; aquí solo enlaces y caché.
 -- =====================================================================

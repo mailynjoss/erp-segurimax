@@ -1,0 +1,835 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Plano entidad-relacion de serlogin_erp.  NO EDITAR A MANO.
+     Se genera con: node db/diagramas/generar.js  (ver ese archivo).
+     DATA sale del catalogo de PostgreSQL (pg_class / pg_constraint) de la base
+     que esta corriendo, no de ddl_completo.sql: lo que se ve aqui es lo que
+     hay. Las notas y los comentarios de columna salen de notas.js.
+
+     Mismo motor que el plano de ku_identity, generalizado a N bandas:
+     alli eran 2 esquemas y 9 tablas, aqui son 6 y 66. Cambios del motor:
+       * bandas dinamicas (antes 2 fijas) y un color por esquema.
+       * ruteo cross-banda: por el valle si son bandas contiguas, por el
+         canal lateral izquierdo si estan lejos.
+       * las 34 FK hacia registry.organizacion y las 8 de autoria hacia
+         registry.usuario no se cablean: se marcan T y A en la fila. Dibujarlas
+         son 42 lineas que solo repiten "todo pertenece a una organizacion".
+         El boton "Ver org / autoria" las muestra.
+       * el contador de la cabecera es el numero de columnas, no el de filas:
+         la base esta recien creada y todas tendrian 0.
+     Se abre con doble clic; no necesita servidor ni dependencias. -->
+<title>Plano del esquema FLOTA — SERLOGIN ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+:root{
+  --paper:#EFF3F1; --grid:#DDE5E1; --surface:#FFFFFF; --surface-2:#F5F8F6;
+  --ink:#0F1A16; --ink-2:#37473F; --muted:#61736B; --rule:#D3DED8; --rule-2:#B4C4BC;
+  --focus:#B4531C;
+  /* un tono por esquema, repartidos por el círculo cromático para que no se confundan */
+  --s-registry:#5B6472;   --s-comun:#7B3FBF;      --s-comercial:#1E4FC2;   --s-clientes:#2E7D32;
+  --s-inventario:#A15F00; --s-flota:#00838F; --s-ordenes:#AD1457;      --s-incidentes:#C62828;
+  --f-ui:Archivo,ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;
+  --f-mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --paper:#0B1210; --grid:#16211D; --surface:#131E1A; --surface-2:#0F1815;
+  --ink:#E4EDE8; --ink-2:#B4C4BC; --muted:#7F918A; --rule:#243230; --rule-2:#354844;
+  --focus:#E0895A;
+  --s-registry:#A9B4C4;   --s-comun:#B993F5;      --s-comercial:#7EA2FF;   --s-clientes:#6FD08A;
+  --s-inventario:#F0B43C; --s-flota:#3CCBD6; --s-ordenes:#F48FB1;      --s-incidentes:#FF6B6B;
+}}
+:root[data-theme="dark"]{
+  --paper:#0B1210; --grid:#16211D; --surface:#131E1A; --surface-2:#0F1815;
+  --ink:#E4EDE8; --ink-2:#B4C4BC; --muted:#7F918A; --rule:#243230; --rule-2:#354844;
+  --focus:#E0895A;
+  --s-registry:#A9B4C4;   --s-comun:#B993F5;      --s-comercial:#7EA2FF;   --s-clientes:#6FD08A;
+  --s-inventario:#F0B43C; --s-flota:#3CCBD6; --s-ordenes:#F48FB1;      --s-incidentes:#FF6B6B;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--f-ui);
+  font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased;overflow:hidden}
+
+.bar{position:fixed;inset:0 0 auto 0;height:56px;z-index:30;display:flex;align-items:center;
+  gap:.8rem;padding:0 1rem;background:var(--surface);border-bottom:1px solid var(--rule)}
+.brand{display:flex;flex-direction:column;line-height:1.15;margin-right:.2rem}
+.brand b{font-size:.95rem;font-weight:600;letter-spacing:-.01em}
+.brand span{font-family:var(--f-mono);font-size:.66rem;color:var(--muted);letter-spacing:.06em}
+.bar .sep{width:1px;height:26px;background:var(--rule);flex:none}
+.legs{display:flex;gap:.7rem;flex-wrap:wrap;min-width:0}
+/* modo captura (#captura en la URL): solo el dibujo, para exportar imágenes */
+.captura .bar, .captura #leyenda, .captura #panel{display:none!important}
+.captura #wrap{inset:0;cursor:default}
+.grow{flex:1}
+button{font:inherit;font-size:.8rem;color:var(--ink-2);background:var(--surface-2);
+  border:1px solid var(--rule);border-radius:5px;padding:.34rem .6rem;cursor:pointer;white-space:nowrap}
+button:hover{border-color:var(--rule-2);color:var(--ink)}
+button[aria-pressed="true"]{background:var(--ink-2);border-color:var(--ink-2);color:var(--surface)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+input[type=search]{font:inherit;font-size:.8rem;font-family:var(--f-mono);width:140px;
+  padding:.34rem .55rem;border:1px solid var(--rule);border-radius:5px;
+  background:var(--surface-2);color:var(--ink)}
+
+#wrap{position:fixed;inset:56px 0 0 0;overflow:hidden;cursor:grab;
+  background-image:radial-gradient(circle,var(--grid) 1px,transparent 1px);
+  background-size:26px 26px}
+#wrap.drag{cursor:grabbing}
+#stage{position:absolute;top:0;left:0;transform-origin:0 0}
+svg.wires{position:absolute;top:0;left:0;overflow:visible;pointer-events:none}
+.wire{fill:none;stroke:var(--rule-2);stroke-width:1.7;opacity:.72}
+.wire.cross{stroke-dasharray:6 5}
+.wire.hub{stroke-dasharray:2 4;opacity:.42}
+.dim .wire{opacity:.07}
+.hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:pointer}
+.hit:hover + .wire{stroke:var(--focus);stroke-width:2.4;opacity:1}
+.wire.on{stroke:var(--focus);stroke-width:3;opacity:1;stroke-dasharray:none}
+
+.banda-tit{position:absolute;font-family:var(--f-mono);font-size:14px;font-weight:600;
+  letter-spacing:.16em;text-transform:uppercase;white-space:nowrap;pointer-events:none;
+  line-height:1.25}
+.banda-tit small{display:block;font-size:11px;letter-spacing:.03em;text-transform:none;
+  color:var(--muted);font-weight:400;font-family:var(--f-ui)}
+.dim .banda-tit{opacity:.3}
+
+/* --c es el color del esquema de la tarjeta o la banda; lo asigna el script */
+.banda-fondo{position:absolute;border-radius:14px;pointer-events:none;
+  background:color-mix(in srgb,var(--c) 7%,transparent);
+  border:1.5px solid color-mix(in srgb,var(--c) 30%,transparent)}
+.dim .banda-fondo{opacity:.4}
+
+.tb{position:absolute;background:var(--surface);border:1px solid color-mix(in srgb,var(--c) 35%,var(--rule));
+  border-top:4px solid var(--c);
+  border-radius:7px;box-shadow:0 1px 3px rgba(0,0,0,.07);overflow:hidden;cursor:pointer}
+.dim .tb{opacity:.2} .tb.on{opacity:1;box-shadow:0 0 0 2px var(--focus),0 6px 18px rgba(0,0,0,.14)}
+.tb.near{opacity:1}
+.th{padding:.42rem .6rem;border-bottom:1px solid color-mix(in srgb,var(--c) 25%,var(--rule));
+  background:color-mix(in srgb,var(--c) 14%,var(--surface));
+  display:flex;align-items:baseline;gap:.4rem}
+
+#leyenda{position:fixed;right:14px;bottom:14px;z-index:20;width:min(330px,calc(100vw - 28px));
+  max-height:calc(100vh - 100px);overflow-y:auto;background:var(--surface);
+  border:1px solid var(--rule);border-radius:10px;box-shadow:0 6px 22px rgba(0,0,0,.12);
+  padding:.75rem .85rem .7rem}
+#leyenda h2{margin:0 0 .55rem;font-size:.68rem;letter-spacing:.11em;text-transform:uppercase;
+  color:var(--muted);font-weight:600}
+.esq{display:grid;grid-template-columns:12px 1fr;column-gap:.55rem;padding:.35rem 0;
+  border-top:1px solid var(--rule)}
+.esq:first-of-type{border-top:0}
+.esq i{width:12px;height:12px;border-radius:3px;margin-top:.2rem;background:var(--c)}
+.esq b{font-family:var(--f-mono);font-size:.8rem;font-weight:600;color:var(--c)}
+.esq b small{font-weight:400;color:var(--muted);font-size:.68rem;margin-left:.35rem}
+.esq p{grid-column:2;margin:.1rem 0 0;font-size:.76rem;line-height:1.4;color:var(--ink-2)}
+.ley-lineas{margin-top:.55rem;padding-top:.5rem;border-top:1px solid var(--rule);
+  font-size:.7rem;color:var(--muted);line-height:1.55}
+.ley-lineas code{font-family:var(--f-mono);color:var(--ink-2)}
+.th b{font-family:var(--f-mono);font-size:.82rem;font-weight:600;color:var(--ink)}
+.th em{margin-left:auto;font-style:normal;font-family:var(--f-mono);font-size:.62rem;color:var(--muted)}
+.rows{display:flex;flex-direction:column}
+.r{display:grid;grid-template-columns:26px 1fr auto;gap:.3rem;align-items:center;
+  padding:.16rem .55rem;font-family:var(--f-mono);font-size:.72rem;min-height:21px}
+.r+.r{border-top:1px solid color-mix(in srgb,var(--rule) 45%,transparent)}
+.r .k{font-size:.56rem;font-weight:600;letter-spacing:.03em}
+.r .n{color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r.pk .n{font-weight:600;color:var(--ink)}
+.r .t{color:var(--muted);font-size:.65rem;white-space:nowrap}
+.r.hi{background:color-mix(in srgb,var(--focus) 14%,transparent)}
+.r.multi{background:color-mix(in srgb,var(--rule) 30%,transparent)}
+.more{padding:.2rem .55rem .3rem;font-family:var(--f-mono);font-size:.62rem;color:var(--muted)}
+
+#panel{position:fixed;top:56px;right:0;bottom:0;width:min(390px,90vw);z-index:25;
+  background:var(--surface);border-left:1px solid var(--rule);overflow-y:auto;
+  transform:translateX(100%);transition:transform .22s ease}
+#panel.open{transform:none}
+@media (prefers-reduced-motion:reduce){#panel{transition:none}}
+.ph{padding:1rem 1.1rem .8rem;border-bottom:1px solid var(--rule)}
+.ph h2{margin:.2rem 0 0;font-family:var(--f-mono);font-size:1.05rem;font-weight:600;letter-spacing:-.01em}
+.ph .esq{font-family:var(--f-mono);font-size:.64rem;letter-spacing:.08em;text-transform:uppercase}
+.pb{padding:1rem 1.1rem;display:grid;gap:1.1rem}
+.pb h3{margin:0 0 .4rem;font-size:.68rem;letter-spacing:.11em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.pb p{margin:0;font-size:.86rem;color:var(--ink-2)}
+.rel{display:grid;gap:.4rem;font-family:var(--f-mono);font-size:.74rem}
+.rel div{color:var(--ink-2);line-height:1.45}
+.rel b{color:var(--ink);font-weight:600}
+.rel span{color:var(--muted)}
+.rel .nota{display:block;font-family:var(--f-ui);font-size:.78rem;color:var(--muted);
+  line-height:1.4;margin-top:.15rem}
+#close{position:absolute;top:.7rem;right:.8rem;padding:.15rem .45rem;font-size:1rem;line-height:1}
+/* ── impresión en hojas: db/diagramas/hojas.js ──
+   body.imprimir = papel blanco, texto negro y gris oscuro, líneas oscuras, sin tintes claros.
+   body.hojas    = las hojas A4 horizontales que arma hojas.js. */
+body.imprimir{--paper:#fff;--surface:#fff;--surface-2:#fff;--ink:#000;--ink-2:#111;--muted:#333;
+  --rule:#555;--rule-2:#222;--grid:#fff;--focus:#000}
+.imprimir .banda-fondo{background:none;border:1.8px dashed color-mix(in srgb,var(--c) 60%,#000)}
+.imprimir .banda-tit{color:#000!important;font-size:17px}
+.imprimir .banda-tit small{color:#222;font-size:12.5px}
+.imprimir .tb{border:1.5px solid #1a1a1a;border-top:6px solid var(--c);box-shadow:none}
+.imprimir .th{background:#dcdcdc;border-bottom:1.5px solid #1a1a1a}
+.imprimir .th b{font-size:.88rem;color:#000}
+.imprimir .th em{color:#111;font-size:.68rem;white-space:nowrap}
+.imprimir .r.multi,.imprimir .r.hi{background:#efefef}
+.imprimir .r{font-size:.78rem;min-height:23px}
+.imprimir .r+.r{border-top:1px solid #9a9a9a}
+.imprimir .r .n{color:#000}
+.imprimir .r.pk .n{font-weight:700}
+.imprimir .r .t{color:#222;font-size:.7rem}
+.imprimir .r .k{color:#000!important;font-size:.66rem;font-weight:700}
+.imprimir .more{color:#111;font-size:.68rem}
+.imprimir .wire{stroke:#222;stroke-width:2;opacity:1}
+.imprimir .wire.hub{opacity:.85}
+@page{size:A4 landscape;margin:0}
+body.hojas{overflow:visible;height:auto;background:#fff}
+html:has(body.hojas){height:auto}
+#hojas{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.hoja{position:relative;width:297mm;height:209mm;overflow:hidden;background:#fff;contain:layout paint size}
+.hoja+.hoja{break-before:page;page-break-before:always}
+.lienzo{position:absolute;left:7mm;top:6mm;width:283mm;height:190mm;overflow:hidden;outline:.3mm dashed #444;contain:layout paint size}
+.lienzo .tb{cursor:default}
+.pie{position:absolute;left:7mm;right:7mm;top:197.5mm;height:10mm;display:flex;align-items:center;gap:6mm;
+  font:500 7.5pt var(--f-mono);color:#000}
+.pie .quien{white-space:nowrap}
+.pie .quien b{font-weight:700}
+.pie .chips{display:flex;flex-wrap:wrap;gap:1mm 4mm;flex:1}
+.pie .chips span{display:inline-flex;align-items:center;gap:1.4mm}
+.pie .chips i{display:inline-block;width:3.2mm;height:3.2mm;background:var(--c);border:.2mm solid #000}
+.pie .clave{max-width:78mm;line-height:1.25;font-size:6.5pt;color:#111}
+.pie .mapa{display:grid;gap:.3mm}
+.pie .mapa u{width:4.6mm;height:2.1mm;border:.2mm solid #000;text-decoration:none;font:700 4.2pt/2.1mm var(--f-mono);text-align:center}
+.pie .mapa u.aqui{background:#000;color:#fff}
+svg.notacion{width:290px;height:auto;flex:none;color:var(--ink-2)}
+svg.notacion text{font-family:var(--f-mono);font-size:11px;fill:var(--muted)}
+@media (max-width:1500px){svg.notacion{display:none}}
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="brand"><b>Plano de FLOTA</b><span id="brandSub">serlogin_erp</span></div>
+  <div class="sep"></div>
+  <svg class="notacion" viewBox="0 0 420 20" role="img"
+       aria-label="Notación pata de gallo: doble barra significa uno y solo uno; círculo con barra, cero o uno; pata de gallo, muchos.">
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+      <path d="M2 10 H42 M29 3 V17 M35 3 V17"/>
+      <path d="M144 10 H184 M179 3 V17"/><circle cx="168" cy="10" r="3.4" fill="var(--surface)"/>
+      <path d="M292 10 H322 M322 10 L334 3 M322 10 L334 10 M322 10 L334 17"/>
+    </g>
+    <text x="50" y="14">uno y solo uno</text>
+    <text x="192" y="14">cero o uno</text>
+    <text x="342" y="14">muchos</text>
+  </svg>
+  <div class="grow"></div>
+  <input type="search" id="q" placeholder="buscar…" aria-label="Buscar tabla o columna">
+  <button id="ley" aria-pressed="true" aria-controls="leyenda">Esquemas</button>
+  <button id="hubs" aria-pressed="false" title="Dibujar las FK hacia organizacion (T) y las de autoría hacia usuario (A)">Ver org / autoría</button>
+  <button id="cols" aria-pressed="false">Todas las columnas</button>
+  <button id="fit">Encajar</button>
+  <button id="zin" aria-label="Acercar">+</button>
+  <button id="zout" aria-label="Alejar">−</button>
+</div>
+
+<div id="wrap"><div id="stage">
+  <svg class="wires" id="wires" aria-hidden="true"></svg>
+</div></div>
+
+<aside id="leyenda" aria-label="Leyenda de esquemas">
+  <h2>Esquemas</h2>
+  <div id="leyEsq"></div>
+  <div class="ley-lineas">
+    Línea continua: relación dentro del mismo esquema.<br>
+    Línea punteada: relación entre esquemas.<br>
+    <code>T</code> apunta a la organización y <code>A</code> guarda quién hizo la acción: no se dibujan.
+  </div>
+</aside>
+
+<aside id="panel" aria-label="Detalle de la tabla">
+  <button id="close" aria-label="Cerrar">×</button>
+  <div class="ph"><div class="esq" id="pEsq"></div><h2 id="pName"></h2></div>
+  <div class="pb">
+    <div><h3>Qué guarda</h3><p id="pNote"></p></div>
+    <div><h3>Relaciones</h3><div class="rel" id="pRel"></div></div>
+    <div><h3>Columnas</h3><div class="rel" id="pCols"></div></div>
+  </div>
+</aside>
+
+<script>
+const DATA = {"tables":[{"ns":"flota","name":"agencia","cols":[{"n":"agencia_id","t":"bigint","nn":true,"pk":true,"uq":true,"fk":false,"gen":false,"c":""},{"n":"org_id","t":"bigint","nn":true,"pk":false,"uq":true,"fk":true,"gen":false,"c":""},{"n":"nombre","t":"text","nn":true,"pk":false,"uq":true,"fk":false,"gen":false,"c":""},{"n":"direccion","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"ciudad","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"provincia","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"lat","t":"numeric(9,6)","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"lon","t":"numeric(9,6)","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"activo","t":"boolean","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"updated_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":11,"part":false,"note":"Agencias de la cooperativa (Matriz, Manta, Bahía…). La cooperativa es la organización (tenant), así que sus agencias cuelgan de org_id. Solo una cooperativa cliente tiene agencias (trigger agencia_en_cooperativa): SERLOGIN no es una cooperativa y, para crearlas, indica en cuál. clientes.cliente_agencia queda para la facturación de SERLOGIN."},{"ns":"flota","name":"alerta_rastreo","cols":[{"n":"alerta_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"org_id","t":"bigint","nn":true,"pk":false,"uq":true,"fk":true,"gen":false,"c":""},{"n":"vehiculo_id","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":"Puede quedar vacío: un GPS que aún no se enlazó no pierde sus alertas; se guardan con el device y se enlazan después."},{"n":"traccar_device_id","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"geocerca_id","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"traccar_event_id","t":"text","nn":false,"pk":false,"uq":true,"fk":false,"gen":false,"c":"Idempotencia: único por organización, así un worker reintentado no duplica el evento, y el mismo id en el servidor de otra org no se descarta por error."},{"n":"tipo","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"severidad","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"lat","t":"numeric(9,6)","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"lon","t":"numeric(9,6)","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"velocidad_kmh","t":"numeric(6,2)","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Traccar la manda en nudos; la conversión (×1.852) la hace el worker, no la base."},{"n":"ocurrido_en","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Hora del evento según Traccar. created_at es cuándo lo insertó el worker; si el worker se atrasa, solo esta columna dice cuándo pasó."},{"n":"procesada","t":"boolean","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Si ya se convirtió en notificación. Indexado junto a org_id: es la consulta del worker."},{"n":"atendida_por","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"atendida_en","t":"timestamp with time zone","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":16,"part":false,"note":"Los eventos que manda Traccar: entrada y salida de geocerca, exceso de velocidad, SOS. El worker los inserta con ON CONFLICT DO NOTHING."},{"ns":"flota","name":"asignacion_vehiculo","cols":[{"n":"asignacion_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"org_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"vehiculo_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"agencia_id","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"conductor_id","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":"Opcional: una moto puede estar sin conductor. Si lo hay, debe estar activo y con licencia vigente; si no, la base rechaza la asignación."},{"n":"fecha_inicio","t":"date","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"fecha_fin","t":"date","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":"NULL = asignación vigente."},{"n":"motivo_cambio","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Por qué se movió la unidad. Es lo que permite leer el historial como una historia y no como una lista."},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":9,"part":false,"note":"Qué vehículo sirve a qué agencia y con qué conductor. Dos restricciones de exclusión impiden que un vehículo o un conductor estén en dos asignaciones que se crucen en el tiempo; cerrar es poner fecha_fin, no borrar."},{"ns":"flota","name":"capacitacion","cols":[{"n":"cap_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"org_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"agencia_id","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"tipo","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"nombre","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"fecha","t":"date","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"lugar","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"instructor","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":9,"part":false,"note":"Charlas de conducción defensiva y seguridad vial. Se dictan en una agencia de la cooperativa, por eso apunta a flota.agencia."},{"ns":"flota","name":"capacitacion_asistente","cols":[{"n":"asistente_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"cap_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"conductor_id","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"nombre","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Se guarda el nombre aunque haya conductor_id: el asistente puede no estar registrado."},{"n":"cedula","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"puntaje","t":"numeric(5,2)","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"aprobado","t":"boolean","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"vencimiento","t":"date","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":9,"part":false,"note":"Quién fue y qué nota sacó. conductor_id es opcional porque asiste gente que no es de la flota."},{"ns":"flota","name":"conductor","cols":[{"n":"conductor_id","t":"bigint","nn":true,"pk":true,"uq":true,"fk":false,"gen":false,"c":""},{"n":"org_id","t":"bigint","nn":true,"pk":false,"uq":true,"fk":true,"gen":false,"c":""},{"n":"empleado_id","t":"bigint","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Mismo gancho de RRHH que en usuario. Sin FK hasta que exista rrhh.empleado."},{"n":"cedula","t":"text","nn":true,"pk":false,"uq":true,"fk":false,"gen":false,"c":""},{"n":"nombre","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"telefono","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"licencia_tipo","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"licencia_numero","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"licencia_vencimiento","t":"date","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Indexado por la misma razón que los documentos: es una alerta, no un dato de archivo."},{"n":"activo","t":"boolean","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"updated_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":12,"part":false,"note":"El chofer. Separado de central.usuario porque conducir no exige tener cuenta en el sistema."},{"ns":"flota","name":"conductor_documento","cols":[{"n":"doc_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"conductor_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"tipo_documento_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"numero","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"emitido_en","t":"date","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"vencimiento","t":"date","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"en_tramite","t":"boolean","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"updated_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":9,"part":false,"note":"Cédula, certificado médico, antecedentes, copia de licencia. Mismo patrón que vehiculo_documento: tipo del catálogo, estado calculado en la vista, escaneo en central.archivo."},{"ns":"flota","name":"geocerca","cols":[{"n":"geocerca_id","t":"bigint","nn":true,"pk":true,"uq":true,"fk":false,"gen":false,"c":""},{"n":"org_id","t":"bigint","nn":true,"pk":false,"uq":true,"fk":true,"gen":false,"c":""},{"n":"traccar_geofence_id","t":"text","nn":false,"pk":false,"uq":true,"fk":false,"gen":false,"c":"NULL mientras no se haya creado del lado de Traccar. Cuando existe, único por organización (cada una tiene su servidor)."},{"n":"nombre","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"tipo_geocerca","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"centro_lat","t":"numeric(9,6)","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"centro_lon","t":"numeric(9,6)","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"radio","t":"numeric(10,2)","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"poligono","t":"jsonb","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"activo","t":"boolean","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"updated_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":12,"part":false,"note":"Zonas de control, sincronizadas con Traccar. Un CHECK obliga a que las circulares traigan centro y radio, y las poligonales el polígono."},{"ns":"flota","name":"integracion_traccar","cols":[{"n":"integracion_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"org_id","t":"bigint","nn":true,"pk":false,"uq":true,"fk":true,"gen":false,"c":""},{"n":"base_url","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"usuario","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"token_cifrado","t":"bytea","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Cifrado con pgp_sym_encrypt, no hasheado: el worker necesita el token original para llamar a Traccar. La clave de cifrado vive en el backend, nunca en la base."},{"n":"activo","t":"boolean","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"updated_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":8,"part":false,"note":"Credenciales y endpoint de Traccar, una fila por organización. Cada cooperativa puede tener su propio servidor."},{"ns":"flota","name":"llenado_combustible","cols":[{"n":"llenado_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"org_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"vehiculo_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"conductor_id","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"km_actual","t":"integer","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":"No puede ser menor que el último kilometraje del vehículo; al registrar, actualiza el odómetro del vehículo."},{"n":"km_anterior","t":"integer","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Lo copia la base del llenado previo del mismo vehículo."},{"n":"galones","t":"numeric(8,3)","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"costo_total","t":"numeric(12,2)","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"rendimiento_km_gal","t":"numeric(8,2)","nn":false,"pk":false,"uq":false,"fk":false,"gen":true,"c":"Columna generada: (km_actual − km_anterior) / galones."},{"n":"estacion","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"fecha","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":12,"part":false,"note":"Cada tanqueada, en galones porque así se despacha en Ecuador. El rendimiento lo calcula la base con el llenado anterior; un consumo que no cuadra se ve enseguida."},{"ns":"flota","name":"mantenimiento_ejecutado","cols":[{"n":"mant_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"org_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"vehiculo_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"regla_id","t":"bigint","nn":false,"pk":false,"uq":true,"fk":true,"gen":false,"c":""},{"n":"orden_id","t":"bigint","nn":false,"pk":false,"uq":true,"fk":true,"gen":false,"c":"La OT donde se ejecutó. Opcional: un cambio de aceite en ruta puede no tener OT."},{"n":"km_ejecucion","t":"integer","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"fecha","t":"date","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"proximo_km","t":"integer","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Se calcula al registrar, con el intervalo de la regla. Guardarlo evita recalcular la proyección en cada consulta."},{"n":"proxima_fecha","t":"date","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":10,"part":false,"note":"Lo que realmente se hizo, frente a lo que la regla mandaba. Es el eslabón que faltaba para saber si la flota está al día."},{"ns":"flota","name":"modelo_lubricante","cols":[{"n":"modelo_lubricante_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"org_id","t":"bigint","nn":true,"pk":false,"uq":true,"fk":true,"gen":false,"c":""},{"n":"modelo","t":"citext","nn":true,"pk":false,"uq":true,"fk":false,"gen":false,"c":"Texto del modelo tal como está en flota.vehiculo.modelo; único por organización sin importar mayúsculas."},{"n":"producto_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":5,"part":false,"note":"Qué aceite usa cada modelo de moto en cada organización (XTZ 125 → Ipone Katana, Pasola XC115B → Motul Scooter). Se empareja con flota.vehiculo.modelo sin distinguir mayúsculas. No va en tipo_vehiculo porque ese es la categoría (moto, auto…) y no distingue modelos."},{"ns":"flota","name":"novedad","cols":[{"n":"novedad_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"org_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"vehiculo_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"conductor_id","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"fecha","t":"date","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"descripcion","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"urgencia","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":"emergencia o rutina, igual que el panel."},{"n":"repuesto_sug_id","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":"Repuesto que probablemente la resuelva; alimenta la lista de compra."},{"n":"origen","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":"acta del técnico, WhatsApp, la propia orden o registro manual."},{"n":"estado","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"orden_cierre_id","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":"La orden de trabajo que resolvió la novedad. Una novedad cerrada exige fecha de cierre."},{"n":"cerrado_por","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"cerrado_en","t":"timestamp with time zone","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"created_by","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"updated_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":16,"part":false,"note":"Lo que el conductor o el técnico reporta de una unidad: ruido, falla, desgaste. Siempre va ligada a una moto (el conductor es opcional). Queda abierta hasta que una orden de trabajo la resuelve; entonces se cierra indicando esa orden y quién lo confirmó."},{"ns":"flota","name":"odometro","cols":[{"n":"odometro_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"org_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"vehiculo_id","t":"bigint","nn":true,"pk":false,"uq":true,"fk":true,"gen":false,"c":""},{"n":"fecha","t":"date","nn":true,"pk":false,"uq":true,"fk":false,"gen":false,"c":""},{"n":"km","t":"integer","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"fuente","t":"text","nn":true,"pk":false,"uq":true,"fk":false,"gen":false,"c":"gps, orden o manual. Una sola lectura por vehículo, fecha y fuente."},{"n":"reportado_por","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"foto_url","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"verificado","t":"boolean","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Una persona confirmó la lectura (foto del tablero, por ejemplo)."},{"n":"incoherente","t":"boolean","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":"La marca el trigger cuando un GPS es menor al GPS anterior. Se conserva para auditoría."},{"n":"nota","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":12,"part":false,"note":"Historial de lecturas de kilometraje con su fuente (GPS, orden o manual). El GPS manda, pero una lectura que retrocede se guarda marcada como incoherente y no baja el kilometraje del vehículo. Solo las coherentes y mayores actualizan flota.vehiculo.km_actuales."},{"ns":"flota","name":"regla_mantenimiento","cols":[{"n":"regla_id","t":"bigint","nn":true,"pk":true,"uq":true,"fk":false,"gen":false,"c":""},{"n":"org_id","t":"bigint","nn":true,"pk":false,"uq":true,"fk":true,"gen":false,"c":""},{"n":"tipo_servicio_id","t":"bigint","nn":true,"pk":false,"uq":true,"fk":true,"gen":false,"c":""},{"n":"tipo_vehiculo_id","t":"bigint","nn":false,"pk":false,"uq":true,"fk":true,"gen":false,"c":"NULL = regla que aplica a toda la flota. Con valor = regla propia de ese tipo, que pisa a la general."},{"n":"intervalo_km","t":"integer","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Un CHECK exige que haya al menos uno de los dos intervalos; una regla sin ninguno no dispararía nunca."},{"n":"intervalo_dias","t":"integer","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"activo","t":"boolean","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"updated_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":9,"part":false,"note":"Cada cuántos kilómetros o días toca un servicio. Dos índices únicos parciales: una regla general por tipo de servicio, y otra más específica por tipo de vehículo que la sustituye."},{"ns":"flota","name":"tipo_documento","cols":[{"n":"tipo_documento_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"codigo","t":"text","nn":true,"pk":false,"uq":true,"fk":false,"gen":false,"c":""},{"n":"nombre","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"aplica_a","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":"vehiculo o conductor. Un trigger impide registrar un documento de conductor en un vehículo, y al revés."},{"n":"activo","t":"boolean","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":5,"part":false,"note":"Catálogo de documentos exigibles, con su ámbito: de vehículo (matrícula, revisión, SOAT) o de conductor (cédula, licencia, certificado médico)."},{"ns":"flota","name":"tipo_servicio","cols":[{"n":"tipo_servicio_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"codigo","t":"text","nn":true,"pk":false,"uq":true,"fk":false,"gen":false,"c":""},{"n":"nombre","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"categoria_vehiculo","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"activo","t":"boolean","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":5,"part":false,"note":"Catálogo de servicios de mantenimiento. categoria_vehiculo separa lo que aplica a una moto de lo que aplica a un camión."},{"ns":"flota","name":"tipo_vehiculo","cols":[{"n":"tipo_vehiculo_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"codigo","t":"text","nn":true,"pk":false,"uq":true,"fk":false,"gen":false,"c":""},{"n":"nombre","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"categoria","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"activo","t":"boolean","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":5,"part":false,"note":"Catálogo: moto, auto, camioneta, camión, bus. Existe desde que el sistema dejó de ser solo de motos."},{"ns":"flota","name":"traslado_vehiculo","cols":[{"n":"traslado_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"vehiculo_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"org_origen_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"org_destino_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"fecha_efectiva","t":"date","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"km_al_traslado","t":"integer","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Kilometraje de la moto al momento del traslado."},{"n":"motivo","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"estado","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"solicitado_por","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"ejecutado_por","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":11,"part":false,"note":"El trámite de pasar una moto de una cooperativa a otra. Solo lo escribe flota.trasladar_vehiculo(), que ejecuta SERLOGIN: cierra la asignación, cierra y abre el período, cambia la dueña y registra el evento. Lo ven las dos partes. La moto nace como stock de SERLOGIN y se traslada a la cooperativa; el destino es una cooperativa cliente o SERLOGIN (devolver al stock)."},{"ns":"flota","name":"vehiculo","cols":[{"n":"vehiculo_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":true,"gen":false,"c":""},{"n":"org_id","t":"bigint","nn":true,"pk":false,"uq":true,"fk":true,"gen":false,"c":""},{"n":"tipo_vehiculo_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"placa","t":"text","nn":true,"pk":false,"uq":true,"fk":false,"gen":false,"c":"Única por organización y solo entre vehículos activos: un vehículo dado de baja libera su placa."},{"n":"numero_unidad","t":"integer","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"color","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"marca","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"modelo","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"anio","t":"integer","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"chasis","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"motor","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"cilindraje","t":"integer","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"km_actuales","t":"integer","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Lo mantiene la base con órdenes, viajes y tanqueadas, y nunca retrocede. Un cambio de odómetro se declara aparte."},{"n":"estado","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Pasa a taller al abrir una orden y vuelve a operativo al cerrarla. baja va de la mano con deleted_at, y un vehículo de baja no se puede usar en nada."},{"n":"traccar_device_id","t":"text","nn":false,"pk":false,"uq":true,"fk":false,"gen":false,"c":"Id del dispositivo en Traccar. Único por organización, porque cada una tiene su propio servidor y los ids se repiten entre servidores. Muchos vehículos pueden no tener GPS."},{"n":"gps_imei","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"gps_lat","t":"numeric(9,6)","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Caché de la última posición. El histórico completo se consulta contra Traccar, no se replica aquí."},{"n":"gps_lon","t":"numeric(9,6)","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"ultima_posicion_at","t":"timestamp with time zone","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Cuándo se refrescó la caché. Si está vieja, el vehículo lleva rato sin reportar."},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"updated_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"deleted_at","t":"timestamp with time zone","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":22,"part":false,"note":"La unidad. El rastreo no vive aquí: Traccar es la fuente de verdad y de él solo se guarda el enlace y la última posición conocida."},{"ns":"flota","name":"vehiculo_documento","cols":[{"n":"doc_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"vehiculo_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"tipo_documento_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":"Debe ser un tipo que aplique a vehículos; la base lo comprueba."},{"n":"numero","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"emitido_en","t":"date","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"vencimiento","t":"date","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":"No hay columna estado: vigente, por vencer o vencido se calcula en la vista flota.v_documento_estado, así nunca queda desactualizado."},{"n":"en_tramite","t":"boolean","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Para el documento que está en renovación y todavía no tiene fecha nueva."},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"updated_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":9,"part":false,"note":"Matrícula, revisión técnica, SOAT, póliza. El tipo sale del catálogo flota.tipo_documento, así todos escriben igual y la consulta de vencimientos no pierde filas. El escaneo va en central.archivo."},{"ns":"flota","name":"vehiculo_evento","cols":[{"n":"evento_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"org_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"vehiculo_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"tipo","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"fecha","t":"date","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"motivo","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"fuente","t":"text","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":"De dónde salió el dato: acta, llamada, panel, sistema…"},{"n":"traslado_id","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"created_by","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":10,"part":false,"note":"Bitácora de la moto: baja, retiro a taller, reemplazo, traslado. Reemplaza el CSV de movimientos de flota. Solo se agregan; corregir es agregar otro evento. El evento traslado lleva su traslado_id (y ningún otro tipo lo lleva); la baja de una moto escribe su evento baja sola (trigger baja_evento)."},{"ns":"flota","name":"vehiculo_org","cols":[{"n":"org_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":true,"gen":false,"c":""},{"n":"vehiculo_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":true,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":3,"part":false,"note":"Organizaciones que han tenido la moto. Es el anclaje de las llaves compuestas (org_id, vehiculo_id) de las tablas hijas: un hecho solo puede ser de una organización que tuvo la moto, y trasladarla no reescribe la historia."},{"ns":"flota","name":"vehiculo_propiedad","cols":[{"n":"propiedad_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"vehiculo_id","t":"bigint","nn":true,"pk":false,"uq":true,"fk":true,"gen":false,"c":""},{"n":"org_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"desde","t":"date","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Inclusivo. -infinity = desde siempre (moto cargada sin fecha de inicio conocida)."},{"n":"hasta","t":"date","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":"Exclusivo: primer día que ya no es suya. NULL = período vigente."},{"n":"traslado_id","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":7,"part":false,"note":"Períodos de cada dueña de la moto, sin solapes. Si vuelve a una cooperativa anterior, se abre un período nuevo. El trigger en_propiedad exige que todo hecho nuevo caiga en un período de su organización."},{"ns":"flota","name":"viaje","cols":[{"n":"viaje_id","t":"bigint","nn":true,"pk":true,"uq":false,"fk":false,"gen":false,"c":""},{"n":"org_id","t":"bigint","nn":true,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"vehiculo_id","t":"bigint","nn":true,"pk":false,"uq":true,"fk":true,"gen":false,"c":""},{"n":"conductor_id","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"agencia_id","t":"bigint","nn":false,"pk":false,"uq":false,"fk":true,"gen":false,"c":""},{"n":"km_inicio","t":"integer","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"km_fin","t":"integer","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"origen","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"destino","t":"text","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"ruta_geojson","t":"jsonb","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"inicio_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"fin_at","t":"timestamp with time zone","nn":false,"pk":false,"uq":false,"fk":false,"gen":false,"c":""},{"n":"created_at","t":"timestamp with time zone","nn":true,"pk":false,"uq":false,"fk":false,"gen":false,"c":""}],"ncols":13,"part":false,"note":"Un recorrido con inicio y fin. La ruta se guarda en GeoJSON: es un resumen para reportes, no el rastro minuto a minuto, que está en Traccar."}],"refs":[{"to":"flota.agencia","from":"flota.asignacion_vehiculo","toCols":"org_id,agencia_id","fromCols":"org_id,agencia_id"},{"to":"flota.agencia","from":"flota.capacitacion","toCols":"org_id,agencia_id","fromCols":"org_id,agencia_id"},{"to":"flota.agencia","from":"flota.viaje","toCols":"org_id,agencia_id","fromCols":"org_id,agencia_id"},{"to":"flota.capacitacion","from":"flota.capacitacion_asistente","toCols":"cap_id","fromCols":"cap_id"},{"to":"flota.conductor","from":"flota.asignacion_vehiculo","toCols":"org_id,conductor_id","fromCols":"org_id,conductor_id"},{"to":"flota.conductor","from":"flota.capacitacion_asistente","toCols":"conductor_id","fromCols":"conductor_id"},{"to":"flota.conductor","from":"flota.conductor_documento","toCols":"conductor_id","fromCols":"conductor_id"},{"to":"flota.conductor","from":"flota.llenado_combustible","toCols":"org_id,conductor_id","fromCols":"org_id,conductor_id"},{"to":"flota.conductor","from":"flota.novedad","toCols":"org_id,conductor_id","fromCols":"org_id,conductor_id"},{"to":"flota.conductor","from":"flota.viaje","toCols":"org_id,conductor_id","fromCols":"org_id,conductor_id"},{"to":"flota.geocerca","from":"flota.alerta_rastreo","toCols":"org_id,geocerca_id","fromCols":"org_id,geocerca_id"},{"to":"flota.regla_mantenimiento","from":"flota.mantenimiento_ejecutado","toCols":"org_id,regla_id","fromCols":"org_id,regla_id"},{"to":"flota.tipo_documento","from":"flota.conductor_documento","toCols":"tipo_documento_id","fromCols":"tipo_documento_id"},{"to":"flota.tipo_documento","from":"flota.vehiculo_documento","toCols":"tipo_documento_id","fromCols":"tipo_documento_id"},{"to":"flota.tipo_servicio","from":"flota.regla_mantenimiento","toCols":"tipo_servicio_id","fromCols":"tipo_servicio_id"},{"to":"flota.tipo_vehiculo","from":"flota.regla_mantenimiento","toCols":"tipo_vehiculo_id","fromCols":"tipo_vehiculo_id"},{"to":"flota.tipo_vehiculo","from":"flota.vehiculo","toCols":"tipo_vehiculo_id","fromCols":"tipo_vehiculo_id"},{"to":"flota.traslado_vehiculo","from":"flota.vehiculo_evento","toCols":"traslado_id","fromCols":"traslado_id"},{"to":"flota.traslado_vehiculo","from":"flota.vehiculo_propiedad","toCols":"traslado_id","fromCols":"traslado_id"},{"to":"flota.vehiculo","from":"flota.traslado_vehiculo","toCols":"vehiculo_id","fromCols":"vehiculo_id"},{"to":"flota.vehiculo","from":"flota.vehiculo_documento","toCols":"vehiculo_id","fromCols":"vehiculo_id"},{"to":"flota.vehiculo","from":"flota.vehiculo_org","toCols":"vehiculo_id","fromCols":"vehiculo_id"},{"to":"flota.vehiculo_org","from":"flota.alerta_rastreo","toCols":"org_id,vehiculo_id","fromCols":"org_id,vehiculo_id"},{"to":"flota.vehiculo_org","from":"flota.asignacion_vehiculo","toCols":"org_id,vehiculo_id","fromCols":"org_id,vehiculo_id"},{"to":"flota.vehiculo_org","from":"flota.llenado_combustible","toCols":"org_id,vehiculo_id","fromCols":"org_id,vehiculo_id"},{"to":"flota.vehiculo_org","from":"flota.mantenimiento_ejecutado","toCols":"org_id,vehiculo_id","fromCols":"org_id,vehiculo_id"},{"to":"flota.vehiculo_org","from":"flota.novedad","toCols":"org_id,vehiculo_id","fromCols":"org_id,vehiculo_id"},{"to":"flota.vehiculo_org","from":"flota.odometro","toCols":"org_id,vehiculo_id","fromCols":"org_id,vehiculo_id"},{"to":"flota.vehiculo_org","from":"flota.vehiculo","toCols":"org_id,vehiculo_id","fromCols":"org_id,vehiculo_id"},{"to":"flota.vehiculo_org","from":"flota.vehiculo_evento","toCols":"org_id,vehiculo_id","fromCols":"org_id,vehiculo_id"},{"to":"flota.vehiculo_org","from":"flota.vehiculo_propiedad","toCols":"org_id,vehiculo_id","fromCols":"org_id,vehiculo_id"},{"to":"flota.vehiculo_org","from":"flota.viaje","toCols":"org_id,vehiculo_id","fromCols":"org_id,vehiculo_id"}],"generado":"2026-11-27"};
+
+/* ── los seis esquemas, colocados en una rejilla de bandas ───────────
+   Se leen de arriba abajo y de izquierda a derecha: central (quién eres y
+   qué se te cobra) → inventario y flota (con qué se trabaja) → clientes,
+   incidentes y oauth (a quién se sirve, qué sale mal, cómo entran las apps).
+
+   No van las seis apiladas en una sola columna, como en el plano de
+   identity, porque con 66 tablas eso da un plano tres veces más alto que
+   ancho: al encajarlo en pantalla sobraría todo el lado derecho. Puestas en
+   rejilla el plano queda casi cuadrado y se lee de un vistazo.
+   [esquema, subtítulo, fila, orden dentro de la fila, qué contiene (para la leyenda)] */
+const BANDAS = [
+  ['flota', 'con qué unidades', 0, 0,
+   'Vehículos y conductores con sus documentos, asignación a agencias, GPS (Traccar), viajes, combustible y mantenimiento.'],
+];
+
+/* ── dónde va cada tabla: banda, columna, fila dentro de la columna ──
+   Regla: el padre a la izquierda del hijo. Las columnas se ordenaron
+   siguiendo las FK reales, no por orden alfabético ni por tamaño.
+     central  — organizacion/modulo/plan son las tres raíces sin FK;
+                usuario cuelga de organizacion y de él cuelga media banda,
+                por eso va en col1 y sus dependientes juntos en col2.
+     flota    — tipo_* y la integración con Traccar son catálogo (col0);
+                vehiculo y conductor son los troncos (col1) y todo lo que
+                los registra (documentos, alertas, viajes) va a su derecha.
+     inventario — bodega/producto/proveedor son el catálogo; los movimientos
+                (stock, kardex, compra, traslado, OT) van en col1 y sus
+                líneas de detalle en col2. */
+const POS = {
+  'flota.tipo_vehiculo'           : [0,0,0],
+  'flota.tipo_servicio'           : [0,0,1],
+  'flota.tipo_documento'          : [0,0,2],
+  'flota.integracion_traccar'     : [0,0,3],
+  'flota.modelo_lubricante'       : [0,0,4],
+  'flota.vehiculo'                : [0,1,0],
+  'flota.conductor'               : [0,1,1],
+  'flota.geocerca'                : [0,1,2],
+  'flota.regla_mantenimiento'     : [0,1,3],
+  'flota.capacitacion'            : [0,1,4],
+  'flota.vehiculo_documento'      : [0,2,0],
+  'flota.conductor_documento'     : [0,2,1],
+  'flota.asignacion_vehiculo'     : [0,2,2],
+  'flota.alerta_rastreo'          : [0,2,3],
+  'flota.capacitacion_asistente'  : [0,2,4],
+  'flota.odometro'                : [0,2,5],
+  'flota.novedad'                 : [0,2,6],
+  'flota.viaje'                   : [0,3,0],
+  'flota.llenado_combustible'     : [0,3,1],
+  'flota.mantenimiento_ejecutado' : [0,3,2],
+  'flota.agencia'                 : [0,0,5],
+  'flota.vehiculo_org'            : [0,1,5],
+  'flota.vehiculo_propiedad'      : [0,2,7],
+  'flota.traslado_vehiculo'       : [0,3,3],
+  'flota.vehiculo_evento'         : [0,3,4],
+};
+
+/* Ancho de tarjeta y pasillos entre columnas, uno por banda. Los pasillos
+   donde convergen varias líneas (los que salen de usuario, de producto y
+   de vehiculo) van más anchos. */
+const W = 238;
+const GUTS = [[250,250,240]];
+/* Separación vertical entre tarjetas apiladas. Las columnas donde aterrizan
+   muchas líneas llevan más aire: central.1 (usuario) y flota.1 (vehiculo,
+   conductor) reciben diez y pico cada una. */
+const ROWGAP = 46, ROWGAP_COL = {'0.1':64};
+const ROWGAP_BANDA = 250;  // valle entre filas de bandas
+const BANDGAP_X = 150;     // separación entre bandas de la misma fila
+const TIT_H = 38;          // alto del rótulo, encima de cada banda
+const CANAL_X = -46;       // canal lateral para los saltos entre filas
+const PAD = 56;
+
+/* ── qué NO se cablea ───────────────────────────────────────────────
+   Dos tablas concentran 51 de las 120 claves foráneas: organizacion (34,
+   el org_id del multi-tenant) y usuario (17). Dibujarlas tapa el plano y
+   no enseña nada nuevo: que todo pertenece a una organización ya lo dice
+   la marca T en la fila. De usuario se ocultan solo las de autoría —las
+   columnas que no se llaman usuario_id: quién registró, quién aprobó,
+   quién atendió—, marcadas A; las estructurales (credencial, sesión,
+   dispositivo) sí se cablean. El botón "Ver org / autoría" las dibuja. */
+const esTenant = r => r.to === 'registry.organizacion';
+const esActor  = r => r.to === 'registry.usuario' && r.fromCols !== 'usuario_id';
+const esHub    = r => esTenant(r) || esActor(r);
+
+/* marca que lleva cada columna: T (tenant), A (autoría) o la que toque */
+const MARCA = {};
+DATA.refs.forEach(r=>{
+  if(esTenant(r)) MARCA[r.from+'|'+r.fromCols] = 'T';
+  else if(esActor(r)) MARCA[r.from+'|'+r.fromCols] = 'A';
+});
+
+const DEFS = new Map(DATA.tables.map(d => [d.ns+'.'+d.name, d]));
+
+/* Del lado padre se ancla en la última columna de la PK referenciada. */
+function colPadre(k, cols){
+  const d = DEFS.get(k); if(!d) return cols[cols.length-1];
+  const pk = cols.filter(n => d.cols.some(c => c.n===n && c.pk));
+  return (pk.length ? pk : cols.slice()).pop();
+}
+
+/* ── cuántas líneas tocan cada fila, y por qué lado ──────────────────
+   Dos relaciones que aterrizan en la MISMA columna por el MISMO lado
+   quedarían una encima de otra. Se cuentan antes de dibujar: la celda se
+   ensancha y cada línea recibe su propia altura dentro. Se recalcula al
+   encender o apagar las líneas de org/autoría. */
+let TOCAN = {};
+function calcularTocan(){
+  TOCAN = {};
+  DATA.refs.forEach((ref,i)=>{
+    if(!verHubs && esHub(ref)) return;
+    const P = POS[ref.to], H = POS[ref.from]; if(!P || !H) return;
+    const propio = ref.to === ref.from;
+    const der = (H[0] === P[0]) ? H[1] >= P[1] : true;
+    const meter = (k,c,l) => ((TOCAN[k+'|'+c+'|'+l] ||= []).push(i));
+    meter(ref.to,   colPadre(ref.to, ref.toCols.split(',')), der ? 'R' : 'L');
+    meter(ref.from, ref.fromCols.split(',').pop(), propio ? 'R' : (der ? 'L' : 'R'));
+  });
+}
+const ALTO_FILA = 21, ALTO_EXTRA = 20;
+const cuantas = (k,c,l) => (TOCAN[k+'|'+c+'|'+l] || []).length;
+
+const $ = s => document.querySelector(s);
+const wrap = $('#wrap'), stage = $('#stage'), svg = $('#wires');
+const tables = new Map();
+let verTodas = false, verHubs = false, foco = null, focoLinea = null;
+let view = {x:PAD, y:PAD, k:.8}, GEO = null;
+
+const clave = t => t.ns+'.'+t.name;
+const esLlave = c => c.pk || c.fk || c.uq;
+
+/* ── leyenda de esquemas ── */
+$('#leyEsq').innerHTML = BANDAS.map(([ns,,,,desc]) => {
+  const n = DATA.tables.filter(t => t.ns === ns).length;
+  return `<div class="esq" style="--c:var(--s-${ns})"><i></i>` +
+         `<b>${ns}<small>${n} tablas</small></b><p>${desc}</p></div>`;
+}).join('');
+$('#ley').onclick = e => {
+  const abierta = $('#leyenda').hidden;
+  $('#leyenda').hidden = !abierta;
+  e.target.setAttribute('aria-pressed', abierta);
+};
+$('#brandSub').textContent =
+  `esquema flota · ${DATA.tables.length} tablas · ${DATA.refs.length} FK · ${DATA.generado}`;
+
+/* ── construir las tarjetas ── */
+function pintarTablas(){
+  [...tables.values()].forEach(t => t.el.remove());
+  stage.querySelectorAll('.banda-tit, .banda-fondo').forEach(e=>e.remove());
+  tables.clear();
+  for(const def of DATA.tables){
+    const k = clave(def);
+    if(!POS[k]) continue;
+    const el = document.createElement('div');
+    el.className = 'tb';
+    el.dataset.k = k; el.dataset.ns = def.ns; el.tabIndex = 0;
+    el.style.width = W+'px';
+    el.style.setProperty('--c', 'var(--s-'+def.ns+')');
+    const visibles = def.cols.filter(c => verTodas || esLlave(c));
+    const ocultas  = def.cols.length - visibles.length;
+    el.innerHTML =
+      `<div class="th"><b>${def.name}</b><em>${def.cols.length} col</em></div>` +
+      `<div class="rows">` + visibles.map(c => {
+        const nl = Math.max(cuantas(k,c.n,'L'), cuantas(k,c.n,'R'));
+        const alto = nl>1 ? ` style="min-height:${ALTO_FILA+(nl-1)*ALTO_EXTRA}px"` : '';
+        const marca = MARCA[k+'|'+c.n] || (c.pk?'PK':c.fk?'FK':c.uq?'U':'');
+        const color = (marca==='T'||marca==='A') ? 'var(--muted)' : 'var(--s-'+def.ns+')';
+        return `<div class="r ${c.pk?'pk':''}${nl>1?' multi':''}" data-c="${c.n}"${alto}>
+           <span class="k" style="color:${color}">${marca}</span>
+           <span class="n">${c.n}</span>
+           <span class="t">${tipoCorto(c.t)}${c.gen?' ƒ':''}</span>
+         </div>`; }).join('') + `</div>` +
+      (ocultas ? `<div class="more">+${ocultas} columnas más</div>` : '');
+    stage.appendChild(el);
+    const rows = new Map();
+    el.querySelectorAll('.r').forEach(r => rows.set(r.dataset.c, r));
+    tables.set(k, {def, el, rows});
+  }
+}
+function tipoCorto(t){
+  return t.replace('timestamp with time zone','tstz')
+          .replace('character varying','varchar').replace('character','char')
+          .replace('double precision','float8').replace('numeric','num')
+          .replace(' without time zone','');
+}
+
+/* ── posicionar: rejilla de bandas; dentro de cada una, columnas ────
+   Cada fila de la rejilla crece hasta la banda más alta que contenga; el
+   espacio que queda debajo es el valle por donde pasa el cableado. */
+function acomodar(){
+  const colX = BANDAS.map((_,b)=>{
+    const xs=[0];
+    for(let c=1;c<=GUTS[b].length;c++) xs[c] = xs[c-1] + W + GUTS[b][c-1];
+    return xs;
+  });
+  const anchoBanda = colX.map(xs => xs[xs.length-1] + W);
+
+  /* x de cada banda: las de una misma fila se ponen una tras otra */
+  const filas = {};
+  BANDAS.forEach(([,,f,o],b)=> (filas[f] ||= []).push({b,o}));
+  const NF = Math.max(...BANDAS.map(x=>x[2])) + 1;
+  const bandaX = [], anchoFila = [];
+  for(let f=0; f<NF; f++){
+    filas[f].sort((a,z)=>a.o-z.o);
+    let x = 0;
+    for(const {b} of filas[f]){ bandaX[b] = x; x += anchoBanda[b] + BANDGAP_X; }
+    anchoFila[f] = x - BANDGAP_X;
+  }
+
+  const porBanda = BANDAS.map(()=>[]);
+  for(const [k,t] of tables){
+    const p = POS[k]; if(!p) continue;
+    t.band = p[0]; t.col = p[1]; t.row = p[2]; t.fila = BANDAS[p[0]][2];
+    t.w = W; t.h = t.el.offsetHeight;
+    porBanda[p[0]].push(t);
+  }
+
+  const rowTop=[], rowBot=[], bandaBot=[];
+  let y0 = 0;
+  for(let f=0; f<NF; f++){
+    rowTop[f] = y0 + TIT_H;
+    let maxBot = rowTop[f];
+    for(const {b} of filas[f]){
+      const porCol = {};
+      porBanda[b].forEach(t => (porCol[t.col] ||= []).push(t));
+      bandaBot[b] = rowTop[f];
+      for(const c in porCol){
+        porCol[c].sort((a,z)=>a.row-z.row);
+        const gap = ROWGAP_COL[b+'.'+c] || ROWGAP;
+        let y = rowTop[f];
+        for(const t of porCol[c]){
+          t.x = bandaX[t.band] + colX[t.band][t.col];
+          t.y = y; y += t.h + gap;
+        }
+        bandaBot[b] = Math.max(bandaBot[b], y - gap);
+      }
+      maxBot = Math.max(maxBot, bandaBot[b]);
+    }
+    rowBot[f] = maxBot;
+    y0 = maxBot + ROWGAP_BANDA;
+  }
+  for(const t of tables.values()){
+    t.el.style.left = t.x+'px'; t.el.style.top = t.y+'px';
+  }
+  /* fondo tintado y rótulo de cada banda. El fondo va antes del SVG en el DOM
+     para quedar detrás de las líneas y de las tarjetas. */
+  const MARGEN = 22;
+  BANDAS.forEach(([ns,sub,f],b)=>{
+    const fondo = document.createElement('div');
+    fondo.className = 'banda-fondo';
+    fondo.style.setProperty('--c', 'var(--s-'+ns+')');
+    fondo.style.left   = (bandaX[b] - MARGEN)+'px';
+    fondo.style.top    = (rowTop[f] - TIT_H - MARGEN/2)+'px';
+    fondo.style.width  = (anchoBanda[b] + MARGEN*2)+'px';
+    fondo.style.height = (bandaBot[b] - rowTop[f] + TIT_H + MARGEN*1.5)+'px';
+    stage.insertBefore(fondo, svg);
+
+    const d = document.createElement('div');
+    d.className = 'banda-tit';
+    d.style.color = 'var(--s-'+ns+')';
+    d.style.left = bandaX[b]+'px';
+    d.style.top = (rowTop[f] - TIT_H)+'px';
+    d.innerHTML = ns + '<small>' + sub + '</small>';
+    stage.appendChild(d);
+  });
+  return {colX, bandaX, rowTop, rowBot, maxX: Math.max(...anchoFila), maxY: rowBot[NF-1]};
+}
+
+/* ── ancla: y del centro de una columna concreta dentro de la tarjeta ── */
+function ancla(t, colName, lado, i){
+  const r = t.rows.get(colName);
+  if(!r) return t.y + t.h/2;
+  const lista = TOCAN[clave(t.def)+'|'+colName+'|'+lado] || [];
+  const j = lista.indexOf(i);
+  if(lista.length < 2 || j < 0) return t.y + r.offsetTop + r.offsetHeight/2;
+  return t.y + r.offsetTop + r.offsetHeight*(j+1)/(lista.length+1);
+}
+const anclaPadre = (t, cols, lado, i) => ancla(t, colPadre(clave(t.def), cols), lado, i);
+
+/* ── rutear ─────────────────────────────────────────────────────────
+   Cuatro casos, de más corto a más largo:
+   1. misma banda, columnas contiguas → el pasillo que hay entre ellas.
+   2. misma banda, lejos o hacia atrás → el valle bajo su fila.
+   3. bandas distintas de la misma fila → ese mismo valle, más abajo.
+   4. filas distintas → el canal vertical a la izquierda de todo, entrando
+      y saliendo por los valles, que es el único espacio sin tarjetas.
+   Cada línea toma su propio carril dentro del pasillo, el valle o el canal;
+   por eso ninguna se superpone con otra. */
+function rutear(geo){
+  const {colX, bandaX, rowTop, rowBot, maxX, maxY} = geo;
+  const marcas = (suf,k,sw) =>
+    `<marker id="mMuchos${suf}" viewBox="0 0 14 14" refX="13" refY="7" markerUnits="userSpaceOnUse" ` +
+      `markerWidth="${14*k}" markerHeight="${14*k}" orient="auto">` +
+      `<path d="M0 7 L13 1 M0 7 L13 7 M0 7 L13 13" fill="none" ` +
+            `stroke="context-stroke" stroke-width="${sw}" stroke-linecap="round"/></marker>` +
+    `<marker id="mUno${suf}" viewBox="0 0 14 14" refX="0" refY="7" markerUnits="userSpaceOnUse" ` +
+      `markerWidth="${14*k}" markerHeight="${14*k}" orient="auto">` +
+      `<path d="M5 2 V12 M9.5 2 V12" fill="none" ` +
+            `stroke="context-stroke" stroke-width="${sw}" stroke-linecap="round"/></marker>` +
+    `<marker id="mCeroUno${suf}" viewBox="0 0 17 14" refX="0" refY="7" markerUnits="userSpaceOnUse" ` +
+      `markerWidth="${17*k}" markerHeight="${14*k}" orient="auto">` +
+      `<circle cx="5.4" cy="7" r="3.2" fill="var(--surface)" ` +
+              `stroke="context-stroke" stroke-width="${sw}"/>` +
+      `<path d="M12 2 V12" fill="none" ` +
+            `stroke="context-stroke" stroke-width="${sw}" stroke-linecap="round"/></marker>`;
+  svg.innerHTML = '<defs>' + marcas('',1,1.5) + marcas('G',1.9,1.5) + '</defs>';
+  const carril = {}, canal = {};
+  const sig = (o,k)=> (o[k] = (o[k]||0) + 1);
+
+  for(let iRef=0; iRef<DATA.refs.length; iRef++){
+    const ref = DATA.refs[iRef];
+    const hub = esHub(ref);
+    if(hub && !verHubs) continue;
+    const hijo = tables.get(ref.from), padre = tables.get(ref.to);
+    if(!hijo || !padre) continue;
+    const propio = hijo === padre;
+    const mismaBanda = padre.band === hijo.band;
+    const mismaFila  = padre.fila === hijo.fila;
+    const der = mismaBanda ? hijo.col >= padre.col : (mismaFila ? hijo.x >= padre.x : true);
+    const sy = anclaPadre(padre, ref.toCols.split(','), der?'R':'L', iRef);
+    const ty = ancla(hijo, ref.fromCols.split(',').pop(),
+                     propio ? 'R' : (der?'L':'R'), iRef);
+    const cls = 'wire ' + (hub ? 'hub ' : (mismaBanda ? '' : 'cross '));
+    let d;
+
+    if(propio){
+      const x = padre.x + W, n = sig(carril,'self');
+      d = `M${x} ${sy} H${x+120+n*20} V${ty} H${x}`;
+
+    } else if(mismaBanda && hijo.col === padre.col + 1){
+      const g = padre.col, n = sig(carril, padre.band+'g'+g);
+      const x = bandaX[padre.band] + colX[padre.band][g] + W
+              + Math.round(GUTS[padre.band][g]*.42) + n*15;
+      d = `M${padre.x+W} ${sy} H${x} V${ty} H${hijo.x}`;
+
+    } else if(mismaFila){
+      /* mismo valle para los saltos dentro de la banda y entre bandas
+         vecinas; las segundas arrancan más abajo para no mezclarse */
+      const f = padre.fila;
+      const n = sig(canal, 'f'+f);
+      const cy = rowBot[f] + (mismaBanda ? 40 : 130) + n*16;
+      const px = der ? padre.x + W : padre.x;
+      const hx = der ? hijo.x : hijo.x + W;
+      const ox = der ? 30 + n*11 : -(30 + n*11);
+      d = `M${px} ${sy} H${px+ox} V${cy} H${hx-ox} V${ty} H${hx}`;
+
+    } else {
+      /* filas distintas: sale por la izquierda, cruza por el canal lateral */
+      const n = sig(canal,'lejos');
+      const cx = CANAL_X - n*18;
+      const baja = hijo.fila > padre.fila;
+      const vP = baja ? rowBot[padre.fila] + 60 + n*13
+                      : Math.max(24, rowTop[padre.fila] - 60 - n*13);
+      const vH = baja ? Math.max(24, rowTop[hijo.fila] - 60 - n*13)
+                      : rowBot[hijo.fila] + 60 + n*13;
+      const o = 26 + n*10;
+      d = `M${padre.x} ${sy} H${padre.x-o} V${vP} H${cx} V${vH} H${hijo.x-o} V${ty} H${hijo.x}`;
+    }
+
+    const p = document.createElementNS('http://www.w3.org/2000/svg','path');
+    p.setAttribute('d', d); p.setAttribute('class', cls);
+    p.setAttribute('stroke', 'var(--s-'+padre.def.ns+')');
+    p.dataset.a = ref.to; p.dataset.b = ref.from; p.dataset.i = iRef;
+    const opcional = ref.fromCols.split(',')
+      .some(n => hijo.def.cols.some(c => c.n===n && !c.nn));
+    p.dataset.ms = opcional ? 'mCeroUno' : 'mUno';
+    ponerMarcas(p, false);
+    const hit = document.createElementNS('http://www.w3.org/2000/svg','path');
+    hit.setAttribute('d', d); hit.setAttribute('class','hit');
+    hit.dataset.i = iRef;
+    svg.appendChild(hit); svg.appendChild(p);
+  }
+  svg.setAttribute('width',  maxX + 400);
+  svg.setAttribute('height', maxY + 400);
+}
+
+function ponerMarcas(w, grande){
+  const g = grande ? 'G' : '';
+  w.setAttribute('marker-start', `url(#${w.dataset.ms}${g})`);
+  w.setAttribute('marker-end',   `url(#mMuchos${g})`);
+}
+
+function enfocarLinea(i){
+  const ref = DATA.refs[i]; if(!ref) return;
+  foco = null; focoLinea = i;
+  stage.classList.add('dim');
+  svg.querySelectorAll('.wire').forEach(w=>{
+    const on = +w.dataset.i === i;
+    w.classList.toggle('on', on); ponerMarcas(w, on);
+  });
+  for(const [kk,t] of tables){
+    t.el.classList.toggle('on', kk===ref.to || kk===ref.from);
+    t.el.classList.remove('near');
+    t.el.querySelectorAll('.r.hi').forEach(r=>r.classList.remove('hi'));
+  }
+  ref.toCols.split(',').forEach(c=>tables.get(ref.to)?.rows.get(c)?.classList.add('hi'));
+  ref.fromCols.split(',').forEach(c=>tables.get(ref.from)?.rows.get(c)?.classList.add('hi'));
+  panelRel(ref);
+}
+
+function panelRel(ref){
+  const A = tables.get(ref.to), B = tables.get(ref.from);
+  $('#pEsq').textContent = 'relación';
+  $('#pEsq').style.color = 'var(--focus)';
+  $('#pName').textContent = A.def.name + ' → ' + B.def.name;
+  const opc = ref.fromCols.split(',').some(n=>B.def.cols.some(c=>c.n===n && !c.nn));
+  $('#pNote').textContent =
+    `Cada ${B.def.name} pertenece a ${opc?'cero o un':'uno y solo un'} ${A.def.name}. ` +
+    `Un ${A.def.name} puede tener muchos ${B.def.name}.`;
+  $('#pRel').innerHTML =
+    `<div><b>${A.def.ns}.${A.def.name}</b> <span>expone</span> ${ref.toCols}</div>` +
+    `<div><b>${B.def.ns}.${B.def.name}</b> <span>apunta con</span> ${ref.fromCols}</div>` +
+    (A.def.ns!==B.def.ns ? `<div><span>Cruza de esquema: ${B.def.ns} depende de ${A.def.ns}.</span></div>` : '') +
+    (esTenant(ref) ? `<div><span>Es el org_id del multi-tenant. Lo llevan ${
+       DATA.refs.filter(esTenant).length} tablas.</span></div>` : '') +
+    (esActor(ref)  ? `<div><span>Referencia de autoría: guarda quién hizo la acción, no una dependencia estructural.</span></div>` : '');
+  const filas = (t,cols) => cols.split(',').map(n=>{
+    const c = t.def.cols.find(x=>x.n===n); if(!c) return '';
+    return `<div><b>${t.def.name}.${n}</b> <span>${tipoCorto(c.t)}</span>` +
+           (c.c ? `<span class="nota">${c.c}</span>` : '') + `</div>`;
+  }).join('');
+  $('#pCols').innerHTML = filas(A, ref.toCols) + filas(B, ref.fromCols);
+  $('#panel').classList.add('open');
+}
+
+function enfocar(k){
+  foco = k; focoLinea = null;
+  stage.classList.toggle('dim', !!k);
+  const vecinos = new Set([k]);
+  svg.querySelectorAll('.wire').forEach(w=>ponerMarcas(w,false));
+  svg.querySelectorAll('.wire').forEach(e=>{
+    const on = k && (e.dataset.a===k || e.dataset.b===k);
+    e.classList.toggle('on', !!on);
+    if(on){ vecinos.add(e.dataset.a); vecinos.add(e.dataset.b); }
+  });
+  for(const [kk,t] of tables){
+    t.el.classList.toggle('on', kk===k);
+    t.el.classList.toggle('near', !!k && kk!==k && vecinos.has(kk));
+    t.el.querySelectorAll('.r.hi').forEach(r=>r.classList.remove('hi'));
+  }
+  if(k){
+    for(const ref of DATA.refs){
+      if(ref.from===k) ref.fromCols.split(',').forEach(c=>tables.get(k)?.rows.get(c)?.classList.add('hi'));
+      if(ref.to===k)   ref.toCols.split(',').forEach(c=>tables.get(k)?.rows.get(c)?.classList.add('hi'));
+    }
+    panel(k);
+  } else $('#panel').classList.remove('open');
+}
+
+function panel(k){
+  const t = tables.get(k); if(!t) return;
+  $('#pEsq').textContent = t.def.ns;
+  $('#pEsq').style.color = 'var(--s-'+t.def.ns+')';
+  $('#pName').textContent = t.def.name;
+  $('#pNote').textContent = t.def.note || '—';
+  const corto = s => s.split('.')[1];
+  const entra = DATA.refs.filter(r=>r.from===k).map(r=>
+    `<div><span>apunta a</span> <b>${corto(r.to)}</b> <span>por</span> ${r.fromCols}` +
+    `${esHub(r)?' <span>(no cableada)</span>':''}</div>`);
+  const sale = DATA.refs.filter(r=>r.to===k).map(r=>
+    `<div><b>${corto(r.from)}</b> <span>apunta aquí por</span> ${r.fromCols}` +
+    `${esHub(r)?' <span>(no cableada)</span>':''}</div>`);
+  $('#pRel').innerHTML = [...entra,...sale].join('') || '<div><span>sin claves foráneas</span></div>';
+  $('#pCols').innerHTML = t.def.cols.map(c=>{
+    const m = MARCA[k+'|'+c.n] || (c.pk?'PK':c.fk?'FK':c.uq?'U':'');
+    return `<div><b>${c.n}</b> <span>${tipoCorto(c.t)}${c.nn?'':' · null'}${m?' · '+m:''}</span>` +
+           (c.c ? `<span class="nota">${c.c}</span>` : '') + `</div>`;
+  }).join('');
+  $('#panel').classList.add('open');
+}
+
+function aplicar(){ stage.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`; }
+function encajar(){
+  /* el alto útil incluye el valle bajo la última fila: por ahí pasan los
+     saltos de clientes e incidentes, y si no se cuenta quedan fuera de vista */
+  const izq = 210;   // sitio para el canal lateral, que va en x negativa
+  const alto = (GEO ? GEO.maxY + ROWGAP_BANDA : 2000) + TIT_H;
+  const ancho = (GEO ? GEO.maxX : 3000) + izq;
+  const r = wrap.getBoundingClientRect();
+  view.k = Math.min((r.width-50)/(ancho+40), (r.height-70)/(alto+40), 1.05);
+  view.x = 24 + izq*view.k; view.y = 24 + TIT_H*view.k; aplicar();
+}
+let arr=null;
+wrap.addEventListener('pointerdown',e=>{
+  if(e.target.closest('.tb') || e.target.closest('.hit')) return;
+  arr={x:e.clientX-view.x, y:e.clientY-view.y}; wrap.classList.add('drag');
+  wrap.setPointerCapture(e.pointerId);
+});
+wrap.addEventListener('pointermove',e=>{ if(!arr) return;
+  view.x=e.clientX-arr.x; view.y=e.clientY-arr.y; aplicar(); });
+wrap.addEventListener('pointerup',()=>{ arr=null; wrap.classList.remove('drag'); });
+wrap.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const r=wrap.getBoundingClientRect(), mx=e.clientX-r.left, my=e.clientY-r.top;
+  const f=e.deltaY<0?1.12:1/1.12, nk=Math.min(2.4,Math.max(.06,view.k*f));
+  view.x = mx-(mx-view.x)*(nk/view.k); view.y = my-(my-view.y)*(nk/view.k);
+  view.k = nk; aplicar();
+},{passive:false});
+wrap.addEventListener('click',e=>{
+  const c = e.target.closest('.tb');
+  if(c){ enfocar(c.dataset.k!==foco ? c.dataset.k : null); return; }
+  const h = e.target.closest('.hit');
+  if(h){ const i = +h.dataset.i; focoLinea===i ? enfocar(null) : enfocarLinea(i); return; }
+  enfocar(null);
+});
+stage.addEventListener('keydown',e=>{
+  const c=e.target.closest('.tb');
+  if(c && (e.key==='Enter'||e.key===' ')){ e.preventDefault(); enfocar(c.dataset.k); }
+});
+addEventListener('keydown',e=>{ if(e.key==='Escape') enfocar(null); });
+
+$('#zin').onclick =()=>{ view.k=Math.min(2.4,view.k*1.2); aplicar(); };
+$('#zout').onclick=()=>{ view.k=Math.max(.06,view.k/1.2); aplicar(); };
+$('#fit').onclick = encajar;
+$('#close').onclick=()=>enfocar(null);
+$('#cols').onclick = e=>{
+  verTodas=!verTodas; e.target.setAttribute('aria-pressed',verTodas);
+  e.target.textContent = verTodas ? 'Solo llaves' : 'Todas las columnas';
+  construir(); if(foco) enfocar(foco);
+};
+$('#hubs').onclick = e=>{
+  verHubs=!verHubs; e.target.setAttribute('aria-pressed',verHubs);
+  e.target.textContent = verHubs ? 'Ocultar org / autoría' : 'Ver org / autoría';
+  construir(); if(foco) enfocar(foco);
+};
+$('#q').oninput = e=>{
+  const v=e.target.value.trim().toLowerCase();
+  for(const [k,t] of tables){
+    const m = !v || t.def.name.includes(v) || t.def.cols.some(c=>c.n.includes(v));
+    t.el.style.outline = m && v ? '2px solid var(--focus)' : '';
+    t.el.style.opacity = v && !m ? .18 : '';
+  }
+};
+
+function construir(){ calcularTocan(); pintarTablas(); GEO = acomodar(); rutear(GEO); }
+/* Encuadra un solo esquema. Se usa con #esquema=flota en la URL. */
+function encajarBanda(ns){
+  const b = BANDAS.findIndex(x => x[0] === ns);
+  if(b < 0) return encajar();
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for(const t of tables.values()){
+    if(t.band !== b) continue;
+    x0 = Math.min(x0, t.x); y0 = Math.min(y0, t.y);
+    x1 = Math.max(x1, t.x + t.w); y1 = Math.max(y1, t.y + t.h);
+  }
+  x0 -= 50; x1 += 50; y0 -= TIT_H + 30; y1 += 40;
+  const r = wrap.getBoundingClientRect();
+  view.k = Math.min(r.width / (x1 - x0), r.height / (y1 - y0), 1.6);
+  view.x = (r.width  - (x1 - x0) * view.k) / 2 - x0 * view.k;
+  view.y = (r.height - (y1 - y0) * view.k) / 2 - y0 * view.k;
+  aplicar();
+}
+
+const PARAMS = new URLSearchParams(location.hash.slice(1));
+if(PARAMS.has('captura')) document.body.classList.add('captura');
+if(PARAMS.has('volcar')) document.body.classList.add('imprimir');
+const encuadre = () => PARAMS.get('esquema') ? encajarBanda(PARAMS.get('esquema')) : encajar();
+if(PARAMS.has('cols')){ verTodas = true; const b = document.getElementById('cols'); b.setAttribute('aria-pressed', true); b.textContent = 'Solo llaves'; }
+construir(); encuadre();
+/* tamaño del plano, para quien lo vuelque a papel (db/diagramas/hojas.js) */
+document.body.dataset.geo = JSON.stringify({ maxX: Math.round(GEO.maxX), maxY: Math.round(GEO.maxY), izq: 210, tit: TIT_H, valle: ROWGAP_BANDA });
+addEventListener('resize', ()=>{ if(!foco && !document.body.classList.contains('hojas')) encuadre(); });
+
+/* ── volcado para imprimir en hojas ──────────────────────────────────
+   #captura&volcar   deja en <script id="volcado"> el dibujo ya construido (JSON), para que
+   db/diagramas/hojas.js lo parta en hojas A4 sin volver a ejecutar este script.
+   Con &cols el volcado lleva todas las columnas de cada tabla. */
+if(PARAMS.has('volcar')){
+  const v = document.createElement('script');
+  v.id = 'volcado'; v.type = 'text/plain';
+  v.textContent = JSON.stringify({
+    geo: JSON.parse(document.body.dataset.geo), generado: DATA.generado, tablas: DATA.tables.length,
+    bandas: BANDAS.map(x => [x[0], x[1]]), stage: stage.innerHTML.replace(/<\/script/gi, '<\\/script'),
+  });
+  document.body.appendChild(v);
+}
+</script>
+</body>
+</html>

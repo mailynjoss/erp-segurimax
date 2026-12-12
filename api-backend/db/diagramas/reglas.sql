@@ -3,12 +3,12 @@
 \echo '### CHECK'
 SELECT n.nspname||'.'||c.relname||' | '||pg_get_constraintdef(k.oid)
 FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
-WHERE k.contype='c' AND n.nspname IN ('registry','comun','comercial','clientes','inventario','flota','incidentes')
+WHERE k.contype='c' AND n.nspname IN ('registry','comun','comercial','clientes','inventario','flota','ordenes','incidentes')
 ORDER BY 1;
 \echo '### UNIQUE'
 SELECT n.nspname||'.'||c.relname||' | '||regexp_replace(pg_get_indexdef(i.indexrelid),'^.*USING btree ','')
 FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid JOIN pg_namespace n ON n.oid=c.relnamespace
-WHERE i.indisunique AND NOT i.indisprimary AND n.nspname IN ('registry','comun','comercial','clientes','inventario','flota','incidentes')
+WHERE i.indisunique AND NOT i.indisprimary AND n.nspname IN ('registry','comun','comercial','clientes','inventario','flota','ordenes','incidentes')
 ORDER BY 1;
 \echo '### TRIGGERS'
 SELECT n.nspname||'.'||c.relname||' | '||t.tgname||' | '||p.proname

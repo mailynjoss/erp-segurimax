@@ -36,11 +36,11 @@ BEGIN
   END IF;
 END $$;
 
-GRANT USAGE ON SCHEMA registry, comun, comercial, clientes, inventario, flota, incidentes TO serlogin_app;
+GRANT USAGE ON SCHEMA registry, comun, comercial, clientes, inventario, flota, ordenes, incidentes TO serlogin_app;
 GRANT SELECT, INSERT, UPDATE, DELETE
-  ON ALL TABLES IN SCHEMA registry, comun, comercial, clientes, inventario, flota, incidentes TO serlogin_app;
+  ON ALL TABLES IN SCHEMA registry, comun, comercial, clientes, inventario, flota, ordenes, incidentes TO serlogin_app;
 GRANT USAGE, SELECT
-  ON ALL SEQUENCES IN SCHEMA registry, comun, comercial, clientes, inventario, flota, incidentes TO serlogin_app;
+  ON ALL SEQUENCES IN SCHEMA registry, comun, comercial, clientes, inventario, flota, ordenes, incidentes TO serlogin_app;
 
 -- Bitácoras de solo inserción también por permisos: ni con un bug el backend puede reescribir la historia.
 REVOKE UPDATE, DELETE ON inventario.kardex, comun.audit_log FROM serlogin_app;
@@ -55,9 +55,9 @@ ALTER FUNCTION inventario.revisar_compra_recibida(bigint) SECURITY DEFINER SET s
 
 -- Tablas que se creen después reciben los mismos permisos (la prueba de integridad
 -- además avisa si una tabla nueva quedó sin RLS).
-ALTER DEFAULT PRIVILEGES IN SCHEMA registry, comun, comercial, clientes, inventario, flota, incidentes
+ALTER DEFAULT PRIVILEGES IN SCHEMA registry, comun, comercial, clientes, inventario, flota, ordenes, incidentes
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO serlogin_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA registry, comun, comercial, clientes, inventario, flota, incidentes
+ALTER DEFAULT PRIVILEGES IN SCHEMA registry, comun, comercial, clientes, inventario, flota, ordenes, incidentes
   GRANT USAGE, SELECT ON SEQUENCES TO serlogin_app;
 
 
@@ -82,7 +82,7 @@ DO $$
 DECLARE t record;
 BEGIN
   FOR t IN SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-           WHERE c.relkind = 'r' AND n.nspname IN ('registry','comun','comercial','clientes','inventario','flota','incidentes')
+           WHERE c.relkind = 'r' AND n.nspname IN ('registry','comun','comercial','clientes','inventario','flota','ordenes','incidentes')
   LOOP
     EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY', t.nspname, t.relname);
     EXECUTE format('ALTER TABLE %I.%I FORCE ROW LEVEL SECURITY', t.nspname, t.relname);
@@ -105,11 +105,12 @@ BEGIN
     'inventario.bodega', 'inventario.producto', 'inventario.stock', 'inventario.kardex',
     'inventario.categoria', 'inventario.marca', 'inventario.proveedor', 'inventario.proveedor_producto',
     'inventario.compra', 'inventario.solicitud_compra', 'inventario.movimiento', 'inventario.conteo',
-    'inventario.orden_trabajo',
+    'ordenes.orden_trabajo',
     'flota.integracion_traccar', 'flota.vehiculo', 'flota.conductor', 'flota.capacitacion',
     'flota.asignacion_vehiculo', 'flota.geocerca', 'flota.alerta_rastreo', 'flota.viaje',
     'flota.llenado_combustible', 'flota.regla_mantenimiento', 'flota.mantenimiento_ejecutado',
     'flota.odometro', 'flota.novedad', 'flota.modelo_lubricante',
+    'flota.agencia', 'flota.vehiculo_evento',
     'incidentes.incidente', 'incidentes.siniestro'
   ] LOOP
     EXECUTE format($p$
@@ -119,6 +120,32 @@ BEGIN
     $p$, t);
   END LOOP;
 END $$;
+
+-- 5.a.1 Traslado entre cooperativas (3.3).
+--   vehiculo_org y vehiculo_propiedad: la cooperativa lee lo suyo; escribe solo la
+--   plataforma (en la práctica, flota.trasladar_vehiculo y el trigger de la moto nueva).
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['flota.vehiculo_org', 'flota.vehiculo_propiedad'] LOOP
+    EXECUTE format($p$
+      CREATE POLICY lectura_propia ON %s FOR SELECT
+        USING (org_id = (SELECT app.org_actual()) OR (SELECT app.es_plataforma()))
+    $p$, t);
+    EXECUTE format($p$
+      CREATE POLICY escritura_plataforma ON %s FOR ALL
+        USING ((SELECT app.es_plataforma())) WITH CHECK ((SELECT app.es_plataforma()))
+    $p$, t);
+  END LOOP;
+END $$;
+-- El trámite lo ven las dos partes; lo escribe solo la plataforma.
+CREATE POLICY lectura_partes ON flota.traslado_vehiculo FOR SELECT
+  USING (org_origen_id = (SELECT app.org_actual()) OR org_destino_id = (SELECT app.org_actual()) OR (SELECT app.es_plataforma()));
+CREATE POLICY escritura_plataforma ON flota.traslado_vehiculo FOR ALL
+  USING ((SELECT app.es_plataforma())) WITH CHECK ((SELECT app.es_plataforma()));
+-- La cooperativa que tuvo la moto NO ve su ficha (GPS, km, estado): ve sus propios hechos,
+-- el registro del traslado y la ficha mínima de flota.v_vehiculo_anterior.
+GRANT EXECUTE ON FUNCTION flota.trasladar_vehiculo(bigint, bigint, date, text) TO serlogin_app;
 
 -- 5.b Las réplicas de central y lo que SERLOGIN le cobra: la cooperativa lo LEE,
 --     solo la plataforma lo ESCRIBE. Si una cooperativa pudiera editar su réplica
@@ -195,7 +222,7 @@ BEGIN
     ('inventario', 'solicitud_compra_linea', 'solicitud_id', 'inventario.solicitud_compra','solicitud_id'),
     ('inventario', 'movimiento_detalle',     'movimiento_id','inventario.movimiento',      'movimiento_id'),
     ('inventario', 'conteo_detalle',         'conteo_id',    'inventario.conteo',          'conteo_id'),
-    ('inventario', 'ot_detalle',             'orden_id',     'inventario.orden_trabajo',   'orden_id'),
+    ('ordenes',    'ot_detalle',             'orden_id',     'ordenes.orden_trabajo',   'orden_id'),
     ('flota',      'vehiculo_documento',     'vehiculo_id',  'flota.vehiculo',             'vehiculo_id'),
     ('flota',      'conductor_documento',    'conductor_id', 'flota.conductor',            'conductor_id'),
     ('flota',      'capacitacion_asistente', 'cap_id',       'flota.capacitacion',         'cap_id'),

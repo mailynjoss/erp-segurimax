@@ -10,10 +10,10 @@ module.exports = {
 /* ── REGISTRY ─────────────────────────────────────────────────────── */
 
 'registry.organizacion': {
-  note: 'Réplica de central.organizacion, que vive en la base compartida serlogin_central. Está aquí para que el resto pueda apuntarle con claves foráneas (entre bases no hay FK) y para que RLS sepa quién es la plataforma. La escribe el backend al sincronizar, no la aplicación.',
+  note: 'Réplica de central.organizacion, que vive en la base compartida serlogin_central. Está aquí para que el resto pueda apuntarle con claves foráneas (entre bases no hay FK) y para que RLS sepa quién es la plataforma. La escribe el backend al sincronizar, no la aplicación. Una cooperativa nueva nace en central (de ahí su org_id) y aquí solo se registra la réplica, siempre con la plataforma: activa ↔ suspendida, y la baja es estado baja con deleted_at (libera el slug).',
   cols: {
     org_id: 'El mismo id que en la base central. No se genera aquí.',
-    tipo: "serlogin = la plataforma, ve todo. cliente = cada cooperativa.",
+    tipo: "serlogin = la plataforma, ve todo. cliente = cada cooperativa (Calceta, Chone, 15 de Abril…): la vista registry.v_cooperativa las lista, sin SERLOGIN ni Segurimax.",
     sincronizado_en: 'Cuándo se copió por última vez desde central.',
   }},
 'registry.usuario': {
@@ -195,7 +195,7 @@ module.exports = {
     cantidad_sistema: 'La carga la base al abrir el conteo y no se edita.',
     observacion: 'Obligatoria cuando hay diferencia. Un faltante sin explicación no se aprueba.',
   }},
-'inventario.orden_trabajo': {
+'ordenes.orden_trabajo': {
   note: 'El mantenimiento de un vehículo. Los repuestos salen de la maleta del técnico al cerrar la orden, al costo promedio; si no están en la maleta, la orden no cierra. Anularla devuelve los repuestos a la maleta.',
   cols: {
     maleta_id: 'Tiene que ser una maleta, y la del técnico de la orden.',
@@ -203,7 +203,7 @@ module.exports = {
     km_cierre: 'Obligatorio para cerrar. El vehículo vuelve a operativo con este kilometraje y se registra el mantenimiento cumplido.',
     estado: 'Un vehículo no puede tener dos órdenes abiertas.',
   }},
-'inventario.ot_detalle': {
+'ordenes.ot_detalle': {
   note: 'Repuestos, servicios y mano de obra de la orden. Solo los repuestos descuentan stock.',
   cols: {
     tipo: 'producto exige producto_id; servicio y mano_obra exigen descripción.',
@@ -252,7 +252,23 @@ module.exports = {
   note: 'Catálogo de documentos exigibles, con su ámbito: de vehículo (matrícula, revisión, SOAT) o de conductor (cédula, licencia, certificado médico).',
   cols: { aplica_a: 'vehiculo o conductor. Un trigger impide registrar un documento de conductor en un vehículo, y al revés.' }},
 'flota.capacitacion': {
-  note: 'Charlas de conducción defensiva y seguridad vial. Se dictan en una agencia del cliente, por eso apunta a cliente_agencia.' },
+  note: 'Charlas de conducción defensiva y seguridad vial. Se dictan en una agencia de la cooperativa, por eso apunta a flota.agencia.' },
+'flota.agencia': {
+  note: 'Agencias de la cooperativa (Matriz, Manta, Bahía…). La cooperativa es la organización (tenant), así que sus agencias cuelgan de org_id. Solo una cooperativa cliente tiene agencias (trigger agencia_en_cooperativa): SERLOGIN no es una cooperativa y, para crearlas, indica en cuál. clientes.cliente_agencia queda para la facturación de SERLOGIN.' },
+'flota.vehiculo_org': {
+  note: 'Organizaciones que han tenido la moto. Es el anclaje de las llaves compuestas (org_id, vehiculo_id) de las tablas hijas: un hecho solo puede ser de una organización que tuvo la moto, y trasladarla no reescribe la historia.' },
+'flota.vehiculo_propiedad': {
+  note: 'Períodos de cada dueña de la moto, sin solapes. Si vuelve a una cooperativa anterior, se abre un período nuevo. El trigger en_propiedad exige que todo hecho nuevo caiga en un período de su organización.',
+  cols: {
+    desde: 'Inclusivo. -infinity = desde siempre (moto cargada sin fecha de inicio conocida).',
+    hasta: 'Exclusivo: primer día que ya no es suya. NULL = período vigente.',
+  }},
+'flota.traslado_vehiculo': {
+  note: 'El trámite de pasar una moto de una cooperativa a otra. Solo lo escribe flota.trasladar_vehiculo(), que ejecuta SERLOGIN: cierra la asignación, cierra y abre el período, cambia la dueña y registra el evento. Lo ven las dos partes. La moto nace como stock de SERLOGIN y se traslada a la cooperativa; el destino es una cooperativa cliente o SERLOGIN (devolver al stock).',
+  cols: { km_al_traslado: 'Kilometraje de la moto al momento del traslado.' }},
+'flota.vehiculo_evento': {
+  note: 'Bitácora de la moto: baja, retiro a taller, reemplazo, traslado. Reemplaza el CSV de movimientos de flota. Solo se agregan; corregir es agregar otro evento. El evento traslado lleva su traslado_id (y ningún otro tipo lo lleva); la baja de una moto escribe su evento baja sola (trigger baja_evento).',
+  cols: { fuente: 'De dónde salió el dato: acta, llamada, panel, sistema…' }},
 'flota.capacitacion_asistente': {
   note: 'Quién fue y qué nota sacó. conductor_id es opcional porque asiste gente que no es de la flota.',
   cols: { nombre: 'Se guarda el nombre aunque haya conductor_id: el asistente puede no estar registrado.' }},
@@ -260,7 +276,7 @@ module.exports = {
   note: 'Qué vehículo sirve a qué agencia y con qué conductor. Dos restricciones de exclusión impiden que un vehículo o un conductor estén en dos asignaciones que se crucen en el tiempo; cerrar es poner fecha_fin, no borrar.',
   cols: {
     fecha_fin: 'NULL = asignación vigente.',
-    conductor_id: 'Debe estar activo y con licencia vigente; si no, la base rechaza la asignación.',
+    conductor_id: 'Opcional: una moto puede estar sin conductor. Si lo hay, debe estar activo y con licencia vigente; si no, la base rechaza la asignación.',
     motivo_cambio: 'Por qué se movió la unidad. Es lo que permite leer el historial como una historia y no como una lista.',
   }},
 'flota.geocerca': {
@@ -305,8 +321,9 @@ module.exports = {
     verificado: 'Una persona confirmó la lectura (foto del tablero, por ejemplo).',
   }},
 'flota.novedad': {
-  note: 'Lo que el conductor o el técnico reporta de una unidad: ruido, falla, desgaste. Queda abierta hasta que una orden de trabajo la resuelve; entonces se cierra indicando esa orden y quién lo confirmó.',
+  note: 'Lo que el conductor o el técnico reporta de una unidad: ruido, falla, desgaste. Siempre va ligada a una moto (el conductor es opcional). Queda abierta hasta que una orden de trabajo la resuelve; entonces se cierra indicando esa orden y quién lo confirmó.',
   cols: {
+    urgencia: 'emergencia o rutina, igual que el panel.',
     origen: 'acta del técnico, WhatsApp, la propia orden o registro manual.',
     repuesto_sug_id: 'Repuesto que probablemente la resuelva; alimenta la lista de compra.',
     orden_cierre_id: 'La orden de trabajo que resolvió la novedad. Una novedad cerrada exige fecha de cierre.',
