@@ -67,5 +67,6 @@ El índice completo, con qué leer según lo que necesites, está en [`docs/READ
 
 1. **La base va primero.** Un cambio de esquema se hace en `ddl_completo.sql`, con su migración numerada, su caso en `pruebas/integridad.sql` y el plano regenerado.
 2. **Un solo DDL.** `flota-api` carga el de `api-backend/db`: no hay copias. Solo el responsable lo cambia, en una rama `chore/esquema-*`.
-3. **Los secretos no se suben.** `.env` está ignorado; las variables se documentan en `.env.example`.
-4. **No hay datos reales.** CSV, Excel y volcados están ignorados; los datos de prueba son sintéticos.
+3. **`flota-api` tiene dos casas.** Este repositorio es la fuente de todo: las dos bases (`serlogin_central` y `serlogin_erp`), los scripts, los documentos y `flota-api/`. El repositorio `flota-api` sigue vivo porque el pasante trabaja ahí; su trabajo entra aquí cuando se revisa (`git subtree pull --prefix=flota-api <repo flota-api> <rama>`), y lo del responsable se devuelve con `git subtree push`. El DDL de aquel repositorio es una copia: se actualiza desde este.
+4. **Los secretos no se suben.** `.env` está ignorado; las variables se documentan en `.env.example`.
+5. **No hay datos reales.** CSV, Excel y volcados están ignorados; los datos de prueba son sintéticos.
