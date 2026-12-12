@@ -103,6 +103,7 @@ contrato() {
 
 contrato CategoriaVehiculo tipo_vehiculo ck_tipo_vehiculo_categoria aviso   # lo estás construyendo
 contrato EstadoVehiculo    vehiculo      ck_vehiculo_estado         falla   # ya existe: debe coincidir
+contrato EstadoTraslado    traslado_vehiculo ck_traslado_estado     falla   # ya existe: debe coincidir
 
 # ── 4. pruebas del dominio tipo de vehículo ──────────────────────────
 titulo "4. Pruebas del dominio tipo de vehículo"
