@@ -10,7 +10,7 @@ La pieza que gobierna todo es la **base de datos**: guarda las reglas de negocio
 | Componente | Carpeta | Estado |
 |---|---|---|
 | Base de datos `serlogin_erp` (v3.3) y `serlogin_central` | [`api-backend/db`](api-backend/db) | Vigente. Es la fuente de verdad. |
-| API de flota | repositorio `flota-api` (aparte) | En construcción: Java, Spring Boot, arquitectura hexagonal. |
+| API de flota | [`flota-api`](flota-api) | En construcción: Java, Spring Boot, arquitectura hexagonal. |
 | Frontend web | [`web-frontend`](web-frontend) | Prototipo de inventario: Next.js 16, React 19. |
 | Servidor de desarrollo | [`infraestructura-dev`](infraestructura-dev) | Gitea, Postgres y Caddy para un VPS. |
 | `backend-java` | [`backend-java`](backend-java) | Esqueleto sin uso. |
@@ -23,6 +23,7 @@ La pieza que gobierna todo es la **base de datos**: guarda las reglas de negocio
 ├── api-backend/
 │   ├── db/                    Base de datos: DDL, RLS, migraciones, pruebas, planos
 │   └── docker-compose.yml     PostgreSQL 16 con las dos bases
+├── flota-api/                 API de flota (Spring Boot, hexagonal)
 ├── docs/                      Documentación (empieza por docs/README.md)
 ├── web-frontend/              Frontend Next.js
 ├── backend-java/              Esqueleto Spring Boot
@@ -65,6 +66,6 @@ El índice completo, con qué leer según lo que necesites, está en [`docs/READ
 ## Reglas de trabajo
 
 1. **La base va primero.** Un cambio de esquema se hace en `ddl_completo.sql`, con su migración numerada, su caso en `pruebas/integridad.sql` y el plano regenerado.
-2. **El DDL oficial vive aquí.** La copia de `flota-api/db/00_ddl_oficial.sql` se actualiza desde este repositorio, nunca al revés.
+2. **Un solo DDL.** `flota-api` carga el de `api-backend/db`: no hay copias. Solo el responsable lo cambia, en una rama `chore/esquema-*`.
 3. **Los secretos no se suben.** `.env` está ignorado; las variables se documentan en `.env.example`.
 4. **No hay datos reales.** CSV, Excel y volcados están ignorados; los datos de prueba son sintéticos.

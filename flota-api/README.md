@@ -5,7 +5,7 @@ Arquitectura **hexagonal**: dominio y casos de uso no dependen de la base de dat
 
 ## Contrato
 - Esquema: [docs/ESQUEMA_FLOTA.md](docs/ESQUEMA_FLOTA.md) (DDL v3.3).
-- DDL: `db/00_ddl_oficial.sql` y `db/01_rls_oficial.sql` (copias del DDL oficial de `serlogin_erp`). Se cargan completos: el esquema real, con sus llaves compuestas, triggers y seguridad por fila. No se editan aquí.
+- DDL: `../api-backend/db/ddl_completo.sql` y `../api-backend/db/rls.sql` (el DDL oficial de `serlogin_erp`, en la carpeta hermana `api-backend`; aquí no hay copia). Se cargan completos: el esquema real, con sus llaves compuestas, triggers y seguridad por fila. No se editan aquí.
 - Semilla: `db/02_seed_sintetico.sql` (datos inventados: dos cooperativas demo y SERLOGIN).
 
 ## Base de datos local (datos sintéticos)

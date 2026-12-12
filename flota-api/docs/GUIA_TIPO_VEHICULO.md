@@ -11,7 +11,7 @@ Validación: `./scripts/validar.sh` (ver §6).
 - Lo usan `flota.vehiculo.tipo_vehiculo_id` (obligatorio) y `flota.regla_mantenimiento.tipo_vehiculo_id` (opcional: una regla por tipo sustituye a la general).
 - Por eso **desactivar** un tipo no es un detalle: ver decisión D1.
 
-## 2. Contrato (no se modifica: `db/00_ddl_oficial.sql`)
+## 2. Contrato (no se modifica: `../api-backend/db/ddl_completo.sql`)
 
 | Columna | Tipo | Restricción |
 |---|---|---|
@@ -91,7 +91,7 @@ Revisa cinco cosas:
 | 2. Arquitectura | `domain` y `application` no importan Spring, JDBC ni `infrastructure` |
 | 3. Contrato con el DDL | `CategoriaVehiculo` tiene **exactamente** las categorías del `CHECK` de `tipo_vehiculo` |
 | 4. Pruebas | existe `TipoVehiculoTest` con 8 pruebas o más |
-| 5. Higiene | sin coautor en los commits, sin `.env`/CSV/Excel versionados, `db/00_ddl_oficial.sql` intacto |
+| 5. Higiene | sin coautor en los commits, sin `.env`/CSV/Excel versionados, `../api-backend/db/ddl_completo.sql` intacto |
 
 Resultado: `FALLA` (exit 1) = no integrar; `PENDIENTE` = falta construir algo; todo `OK` = listo.
 

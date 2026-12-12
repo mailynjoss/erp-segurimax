@@ -4,7 +4,7 @@ Este archivo lo lee Claude Code al iniciar. Aplica a quien programe aquí y a su
 
 ## Alcance
 - Solo se trabaja el dominio **Flota**. El contrato es `docs/ESQUEMA_FLOTA.md` y el DDL oficial v3.3 en `db/`.
-- NO modificar `db/00_ddl_oficial.sql` ni `db/01_rls_oficial.sql`: son copia del DDL oficial de `serlogin_erp` (carpeta `SISTEMA INVENTARIO/api-backend/db`). Si falta algo, se pide un cambio al responsable; él actualiza el DDL oficial y se sincroniza en una rama `chore/esquema-*`.
+- NO modificar `../api-backend/db/ddl_completo.sql` ni `../api-backend/db/rls.sql`: son el DDL oficial de `serlogin_erp` y viven en este mismo repositorio, fuera de `flota-api`. Si falta algo, se pide un cambio al responsable: él cambia el esquema en una rama `chore/esquema-*`.
 - `db/02_seed_sintetico.sql` son datos inventados para desarrollar. El DDL incluye tablas de otros dominios (inventario, órdenes, incidentes…): no construir lógica sobre ellas.
 
 ## Tecnología (obligatoria, igual que el proyecto Kumbria)

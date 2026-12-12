@@ -50,7 +50,7 @@ El repositorio en memoria queda solo para pruebas. Cada dominio se copia como ca
 
 ## 4. Base de datos
 
-- El DDL oficial es `api-backend/db/ddl_completo.sql` (v3.3). `flota-api/db/00_ddl_oficial.sql` es una **copia**: si cambia el esquema, el cambio se hace primero en el repo principal y luego se copia a `flota-api`, nunca al revés.
+- El DDL oficial es `api-backend/db/ddl_completo.sql` (v3.3). `flota-api` ya vive en este repositorio y lee ese mismo archivo: no hay copia que sincronizar.
 - `00_base.sql` y `01_stubs.sql` de `flota-api` **no se llevan** al principal: ahí esas tablas ya existen de verdad.
 - Los cambios de esquema van como migración nueva y numerada; nunca se edita una ya aplicada.
 - Los datos sintéticos (`03_seed_sintetico.sql`) no se llevan a ningún entorno compartido.

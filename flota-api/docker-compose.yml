@@ -11,7 +11,10 @@ services:
     ports:
       - "127.0.0.1:5434:5432"
     volumes:
-      - ./db:/docker-entrypoint-initdb.d:ro   # en orden alfabético: 00 DDL oficial, 01 RLS oficial, 02 semilla sintética
+      # en orden alfabético: 00 DDL oficial, 01 RLS oficial (los del ERP, sin copia), 02 semilla sintética
+      - ../api-backend/db/ddl_completo.sql:/docker-entrypoint-initdb.d/00_ddl_oficial.sql:ro
+      - ../api-backend/db/rls.sql:/docker-entrypoint-initdb.d/01_rls_oficial.sql:ro
+      - ./db/02_seed_sintetico.sql:/docker-entrypoint-initdb.d/02_seed_sintetico.sql:ro
       - pgdata:/var/lib/postgresql/data
 volumes:
   pgdata:

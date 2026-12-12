@@ -55,7 +55,7 @@ done
 
 # ── 3. contrato con el DDL: cada enum de Java contra su CHECK ─────────
 titulo "3. Contrato con el DDL (los enums de Java deben tener los mismos valores que la base)"
-DDL="db/00_ddl_oficial.sql"
+DDL="../api-backend/db/ddl_completo.sql"
 
 # Valores permitidos por un CHECK del DDL: ddl_valores <tabla> <nombre_del_constraint>
 # Se toma la tabla completa en una línea y se lee el CHECK hasta que cierra su paréntesis,
@@ -128,7 +128,7 @@ if git rev-parse --git-dir >/dev/null 2>&1; then
   [ -z "$sens" ] && ok "no hay .env, CSV, Excel ni credenciales versionados" || { falla "archivos sensibles versionados:"; printf '%s\n' "$sens" | sed 's/^/           /'; }
   # El DDL oficial solo lo cambia el responsable, en una rama chore/esquema-*. Falla si hay cambios sin
   # commitear, o commits de esta rama sobre el DDL que no vengan de una rama chore/esquema-*.
-  DDLS="db/00_ddl_oficial.sql db/01_rls_oficial.sql"
+  DDLS="../api-backend/db/ddl_completo.sql ../api-backend/db/rls.sql"
   ddl_tocado=0
   git diff --quiet HEAD -- $DDLS 2>/dev/null || ddl_tocado=1
   if [ -n "$base" ]; then
@@ -137,7 +137,7 @@ if git rev-parse --git-dir >/dev/null 2>&1; then
     done
   fi
   if [ "$ddl_tocado" -eq 1 ]; then
-    falla "el DDL oficial (db/00_ddl_oficial.sql, db/01_rls_oficial.sql) fue modificado fuera de una rama chore/esquema-*"
+    falla "el DDL oficial (../api-backend/db/ddl_completo.sql, ../api-backend/db/rls.sql) fue modificado fuera de una rama chore/esquema-*"
   else
     ok "el DDL oficial es el de una rama chore/esquema-* (no lo tocó esta rama)"
   fi
