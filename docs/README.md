@@ -11,7 +11,7 @@
 | Conectar un backend a la base | [GUIA_INTEGRACION_BACKEND.md](GUIA_INTEGRACION_BACKEND.md) |
 | Entender el login y la identidad | [central/AUTENTICACION_CENTRAL.md](central/AUTENTICACION_CENTRAL.md) |
 | Dar contexto de la base a un asistente de IA | [CONTEXTO_BD_IA.md](CONTEXTO_BD_IA.md) |
-| Levantar, migrar o probar la base | [../api-backend/db/README.md](../api-backend/db/README.md) |
+| Levantar, migrar o probar la base | [../database/README.md](../database/README.md) |
 
 ## Vigentes
 
@@ -25,7 +25,7 @@
 
 ## Planos y referencias generadas
 
-Se regeneran con los comandos de [`api-backend/db/README.md`](../api-backend/db/README.md). No se editan a mano.
+Se regeneran con los comandos de [`database/README.md`](../database/README.md). No se editan a mano.
 
 | `serlogin_erp` | `serlogin_central` |
 |---|---|
@@ -36,13 +36,13 @@ Se regeneran con los comandos de [`api-backend/db/README.md`](../api-backend/db/
 
 ## Históricos
 
-Describen la v3.1 y sirven para entender decisiones pasadas. Para el estado actual, usa los vigentes.
+Describen la v3.1 y sirven para entender decisiones pasadas. Para el estado actual, usa los vigentes. Están en [`../archivo/docs`](../archivo/docs).
 
 | Documento | Contenido |
 |---|---|
-| [PLAN_FLOTA.md](PLAN_FLOTA.md) | Plan original del esquema de flota. |
-| [PLAN_ORDENES.md](PLAN_ORDENES.md) | Plan para separar las órdenes de trabajo (hecho en la v3.2). |
-| [GUIA_INTEGRACION_ORDENES_FLOTA.md](GUIA_INTEGRACION_ORDENES_FLOTA.md) | Integración del panel de órdenes con el esquema de flota. |
-| [GUIA_DDL_SERLOGIN_v3.1.html](GUIA_DDL_SERLOGIN_v3.1.html), [.pdf](GUIA_DDL_SERLOGIN_v3.1.pdf) | Guía del DDL v3.1. |
-| [DIAGRAMAS_FLUJOS_SERLOGIN_v3.1.html](DIAGRAMAS_FLUJOS_SERLOGIN_v3.1.html), [.pdf](DIAGRAMAS_FLUJOS_SERLOGIN_v3.1.pdf) | Flujos de la v3.1. |
+| `PLAN_FLOTA.md` | Plan original del esquema de flota. |
+| `PLAN_ORDENES.md` | Plan para separar las órdenes de trabajo (hecho en la v3.2). |
+| `GUIA_INTEGRACION_ORDENES_FLOTA.md` | Integración del panel de órdenes con el esquema de flota. |
+| `GUIA_DDL_SERLOGIN_v3.1.html`, `.pdf` | Guía del DDL v3.1. |
+| `DIAGRAMAS_FLUJOS_SERLOGIN_v3.1.html`, `.pdf` | Flujos de la v3.1. |
 | `INFORME_*.docx` | Informes a Gerencia de septiembre y octubre de 2026. |

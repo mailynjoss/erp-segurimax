@@ -1,6 +1,6 @@
 # Esquema FLOTA (DDL v3.3)
 
-Fuente: `api-backend/db/ddl_completo.sql`. Todas las tablas operativas llevan `org_id` (cooperativa) con RLS.
+Fuente: `database/erp/ddl_completo.sql`. Todas las tablas operativas llevan `org_id` (cooperativa) con RLS.
 `NN` = obligatorio · `UQ` = único · `→` = llave foránea.
 
 ## 1. Mapa general
