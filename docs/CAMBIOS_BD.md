@@ -4,7 +4,7 @@ La versión vigente es la **3.3**. Cada cambio de esquema tiene su migración en
 
 | Versión | Qué cambió |
 |---|---|
-| **3.3** (24 al 27/11/2026) | Flota con cooperativas, agencias y traslado de motos entre organizaciones. Migraciones `012` a `015`. |
+| **3.3** (24 al 27/11/2026) | Flota con cooperativas, agencias y traslado de motos entre organizaciones. Migraciones `012` a `016`. |
 | **3.2** | Esquema `ordenes`: `orden_trabajo` y `ot_detalle` salen de `inventario`. Migración `011`. |
 | **3.1** | Gestión mensual de flota e inventario: odómetro, novedades, parámetros, informes y cierre de mes. |
 | **3.0** | Separación en dos bases: `serlogin_central` (identidad) y `serlogin_erp` (negocio). |
@@ -21,6 +21,7 @@ La versión vigente es la **3.3**. Cada cambio de esquema tiene su migración en
 - **Historia de la moto:** `vehiculo_org`, `vehiculo_propiedad` y las vistas `v_historial_tecnico_vehiculo` y `v_vehiculo_anterior`.
 - **Bitácora:** `vehiculo_evento` solo admite altas. La baja de una moto escribe su evento `baja` con un trigger.
 - `novedad` exige `vehiculo_id`, y su urgencia es `emergencia` o `rutina`.
+- **Placa y tipo normalizados (migración `016`, 12/12/2026):** la placa se guarda sin guiones ni espacios y en mayúscula (`AAA001`), y el código del tipo de vehículo en minúscula (`moto`). Dos restricciones lo exigen: `ck_vehiculo_placa` y `ck_tipo_vehiculo_codigo`.
 
 ## 3.2 en detalle
 
