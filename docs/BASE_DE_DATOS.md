@@ -4,8 +4,8 @@ Versión 3.3 · PostgreSQL 16 · **dos bases de datos** en el mismo servidor.
 
 | Base | Qué guarda | Definición |
 |---|---|---|
-| `serlogin_central` | Identidad y permisos, **compartida por varios sistemas** (ERP, GPS, panel de auditoría): organizaciones, usuarios, contraseñas, roles y permisos, aplicaciones OAuth. | [`api-backend/db/central/ddl_central.sql`](../api-backend/db/central/ddl_central.sql) |
-| `serlogin_erp` | El negocio del ERP: comercial, clientes, inventario, flota, incidentes, más una réplica mínima de la identidad. | [`api-backend/db/ddl_completo.sql`](../api-backend/db/ddl_completo.sql) |
+| `serlogin_central` | Identidad y permisos, **compartida por varios sistemas** (ERP, GPS, panel de auditoría): organizaciones, usuarios, contraseñas, roles y permisos, aplicaciones OAuth. | [`database/central/ddl_central.sql`](../database/central/ddl_central.sql) |
+| `serlogin_erp` | El negocio del ERP: comercial, clientes, inventario, flota, incidentes, más una réplica mínima de la identidad. | [`database/erp/ddl_completo.sql`](../database/erp/ddl_completo.sql) |
 El mapa visual, con una explicación al hacer clic en cada tabla, está en
 [`docs/PLANO_BD.html`](PLANO_BD.html) (se abre con doble clic).
 
@@ -267,7 +267,7 @@ documento y lo confirma.
 
 **3. Seguridad por organización (RLS).** Ver la sección 9.
 
-**4. Pruebas automáticas.** [`api-backend/db/pruebas/integridad.sql`](../api-backend/db/pruebas/integridad.sql)
+**4. Pruebas automáticas.** [`database/erp/pruebas/integridad.sql`](../database/erp/pruebas/integridad.sql)
 intenta hacer cosas prohibidas (stock negativo, placa repetida, editar el kardex) y comprueba que la
 base las rechace. Se corre con `npm run db:probar` y no deja datos. **Cada vez que se cambia la
 estructura, se agrega el caso que lo demuestra**: así una regla no se pierde sin que nadie lo note,
@@ -285,7 +285,7 @@ olvidada, en un reporte o un endpoint nuevo, para que la Cooperativa A vea los v
 facturas de la Cooperativa B. Son datos de seguridad (rutas, robos) y datos financieros. Con RLS ese
 olvido ya no filtra nada: la base oculta las filas ajenas de todas formas.
 
-**Cómo funciona aquí** ([`api-backend/db/rls.sql`](../api-backend/db/rls.sql)):
+**Cómo funciona aquí** ([`database/erp/rls.sql`](../database/erp/rls.sql)):
 
 1. El backend se conecta a las dos bases con el usuario `serlogin_app`, no con `postgres`. El superusuario se salta
    RLS siempre, así que conectarse con él la anula por completo.
@@ -327,7 +327,7 @@ Es importante saberlo para no prometer lo que no hay:
 ## 11. Cómo levantar la base en tu máquina
 
 ```bash
-cd api-backend
+cd database
 cp .env.example .env          # definir POSTGRES_PASSWORD
 docker compose up -d          # crea el contenedor serlogin_db con las DOS bases y carga sus DDL y RLS
 ```

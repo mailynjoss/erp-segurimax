@@ -2,7 +2,7 @@
 
 > Pega este archivo completo al inicio de la conversación con otra IA.
 > La sección "Referencia de tablas" se regenera desde el catálogo de PostgreSQL con `npm run plano`;
-> el resto se mantiene a mano. Fuente de verdad ante cualquier duda: `api-backend/db/ddl_completo.sql`.
+> el resto se mantiene a mano. Fuente de verdad ante cualquier duda: `database/erp/ddl_completo.sql`.
 
 ## Sistema
 
@@ -14,12 +14,12 @@ facturación electrónica SRI (`clientes`).
 
 ## Stack y estado
 
-- PostgreSQL 16, zona horaria `America/Guayaquil`. Local: contenedor Docker `serlogin_db` (`api-backend/docker-compose.yml`) con **dos bases**:
-  - **`serlogin_central`** (identidad, COMPARTIDA por varios sistemas): esquemas `central` (organizacion, usuario, credencial, dispositivo, modulo, accion, permiso, rol, rol_permiso, usuario_rol, parametro_config, usuario_evento, audit_log) y `oauth`. DDL: `api-backend/db/central/ddl_central.sql`; RLS y funciones de login: `api-backend/db/central/rls_central.sql`.
-  - **`serlogin_erp`** (negocio, v3.3): esquemas `registry` (réplica de organizacion y usuario), `comun` (archivo, notificacion, configuracion_alerta, audit_log, secuencia), `comercial` (plan, plan_modulo, suscripcion, factura_serlogin, factura_detalle, pago), `clientes`, `inventario`, `flota`, `ordenes` (orden_trabajo, ot_detalle; v3.2), `incidentes`. DDL: `api-backend/db/ddl_completo.sql`; RLS: `api-backend/db/rls.sql`.
+- PostgreSQL 16, zona horaria `America/Guayaquil`. Local: contenedor Docker `serlogin_db` (`database/docker-compose.yml`) con **dos bases**:
+  - **`serlogin_central`** (identidad, COMPARTIDA por varios sistemas): esquemas `central` (organizacion, usuario, credencial, dispositivo, modulo, accion, permiso, rol, rol_permiso, usuario_rol, parametro_config, usuario_evento, audit_log) y `oauth`. DDL: `database/central/ddl_central.sql`; RLS y funciones de login: `database/central/rls_central.sql`.
+  - **`serlogin_erp`** (negocio, v3.3): esquemas `registry` (réplica de organizacion y usuario), `comun` (archivo, notificacion, configuracion_alerta, audit_log, secuencia), `comercial` (plan, plan_modulo, suscripcion, factura_serlogin, factura_detalle, pago), `clientes`, `inventario`, `flota`, `ordenes` (orden_trabajo, ot_detalle; v3.2), `incidentes`. DDL: `database/erp/ddl_completo.sql`; RLS: `database/erp/rls.sql`.
 - **Entre bases no hay FK.** El negocio apunta a `registry.organizacion` / `registry.usuario`, réplicas con los MISMOS ids que central. El backend las escribe (con contexto de plataforma) en la misma operación que crea o modifica el dato en central; `app.replica_organizacion(id)` y `app.replica_usuario(id)` en central devuelven lo que hay que copiar.
 - Requiere PostgreSQL 15+ (`UNIQUE NULLS NOT DISTINCT`, `btree_gist`). Pruebas: `npm run db:probar` corre `db/pruebas/integridad_central.sql` y `db/pruebas/integridad.sql`.
-- Backend: el código Node (`api-backend/src`) se retiró de este repositorio. La API nueva (`flota-api`) usa Java con arquitectura hexagonal.
+- Backend: el código Node (`api-backend/src`) se retiró de este repositorio. La API nueva (`backend/flota-api`) usa Java con arquitectura hexagonal.
 - No generes código con Prisma: nunca existió `schema.prisma`.
 - Frontend: Next.js (App Router) + TypeScript + Tailwind.
 
@@ -64,7 +64,7 @@ Ciclo: `borrador` (editable) → `UPDATE … SET estado = 'confirmado'` → la b
 
 ## Row Level Security
 
-Definida en `api-backend/db/rls.sql` (negocio) y `api-backend/db/central/rls_central.sql` (central). Todas las tablas de ambas bases tienen RLS `ENABLE` + `FORCE`. El rol `serlogin_app` es del clúster: el mismo para las dos bases.
+Definida en `database/erp/rls.sql` (negocio) y `database/central/rls_central.sql` (central). Todas las tablas de ambas bases tienen RLS `ENABLE` + `FORCE`. El rol `serlogin_app` es del clúster: el mismo para las dos bases.
 
 **Conexión del backend.** Usa el rol `serlogin_app` (no superusuario, `NOBYPASSRLS`). Con `postgres` RLS no se aplica.
 Declara organización y usuario **en cada transacción**, en modo local, con los datos del JWT (nunca del request):
@@ -151,7 +151,7 @@ Nunca uses `SET` de sesión: con un pool, la conexión arrastraría la organizac
 - No inventes tablas, columnas ni valores de enumerados: si no están en la referencia, no existen.
 - Para mover stock, crea un `movimiento`; nunca escribas `kardex` ni `stock`.
 - Identidad (login, usuarios, roles) va contra `serlogin_central`; negocio contra `serlogin_erp`. Al crear o modificar organizaciones o usuarios en central, replica en `registry` en la misma operación.
-- Si un cambio de esquema es necesario, propónlo como `ALTER TABLE` compatible con `ddl_completo.sql`, di qué invariantes afecta y agrega el caso que lo demuestra en `api-backend/db/pruebas/integridad.sql`.
+- Si un cambio de esquema es necesario, propónlo como `ALTER TABLE` compatible con `ddl_completo.sql`, di qué invariantes afecta y agrega el caso que lo demuestra en `database/erp/pruebas/integridad.sql`.
 - Respeta las convenciones 1–13 sin que te las recuerden.
 - Responde en español.
 

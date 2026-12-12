@@ -1,0 +1,20 @@
+# Postgres local con el DDL oficial de serlogin_erp (v3.3, con RLS) + datos sintéticos.
+# POSTGRES_USER solo carga el esquema; la API se conecta como serlogin_app (ver README).
+# Uso: docker compose up -d   |   reiniciar limpio: docker compose down -v && docker compose up -d
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: flota
+      POSTGRES_PASSWORD: flota_dev
+      POSTGRES_DB: flota_dev
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      # en orden alfabético: 00 DDL oficial, 01 RLS oficial (los del ERP, sin copia), 02 semilla sintética
+      - ../../database/erp/ddl_completo.sql:/docker-entrypoint-initdb.d/00_ddl_oficial.sql:ro
+      - ../../database/erp/rls.sql:/docker-entrypoint-initdb.d/01_rls_oficial.sql:ro
+      - ./db/02_seed_sintetico.sql:/docker-entrypoint-initdb.d/02_seed_sintetico.sql:ro
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:

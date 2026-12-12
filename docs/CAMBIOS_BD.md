@@ -1,6 +1,6 @@
 # Historial de versiones de la base `serlogin_erp`
 
-La versión vigente es la **3.3**. Cada cambio de esquema tiene su migración en `api-backend/db/migrations/`.
+La versión vigente es la **3.3**. Cada cambio de esquema tiene su migración en `database/erp/migrations/`.
 
 | Versión | Qué cambió |
 |---|---|

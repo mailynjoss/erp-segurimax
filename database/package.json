@@ -1,0 +1,41 @@
+{
+  "name": "serlogin-erp-database",
+  "version": "2.0.0",
+  "description": "Bases de datos de SERLOGIN ERP (serlogin_central y serlogin_erp): migraciones, pruebas y planos",
+  "type": "commonjs",
+  "scripts": {
+    "migrate": "node erp/migrate.js",
+    "seed": "node erp/seed.js",
+    "migrate:seed": "node erp/migrate.js && node erp/seed.js",
+    "plano": "node diagramas/generar.js",
+    "plano:central": "node diagramas/generar_central.js",
+    "plano:word": "node diagramas/exportar-word.js",
+    "plano:hojas": "node diagramas/hojas.js",
+    "seed:central": "docker exec -i serlogin_db psql -U postgres -d serlogin_central -v ON_ERROR_STOP=1 < central/seeds/001_central.seed.sql",
+    "ddl:detallado": "node diagramas/ddl_detallado.js",
+    "ddl:detallado:central": "node diagramas/ddl_detallado.js --central",
+    "ddl:estructura:central": "node diagramas/ddl_estructura.js",
+    "migrar:central": "node central/migrar.js subir",
+    "migrar:central:estado": "node central/migrar.js estado",
+    "migrar:central:revertir": "node central/migrar.js revertir",
+    "plano:central:hojas": "node diagramas/hojas.js --central",
+    "db:probar": "npm run db:probar:central && npm run db:probar:erp",
+    "db:probar:central": "docker exec -i serlogin_db psql -U postgres -d serlogin_central -f - < central/pruebas/integridad_central.sql",
+    "db:probar:erp": "docker exec -i serlogin_db psql -U postgres -d serlogin_erp -f - < erp/pruebas/integridad.sql"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2",
+    "nodemailer": "^9.0.3",
+    "pdfkit": "^0.19.1",
+    "pg": "^8.12.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "docx": "^9.7.1",
+    "nodemon": "^3.1.4"
+  }
+}

@@ -6,7 +6,7 @@ Objetivo: que el trabajo del pasante en `flota-api` entre al sistema principal (
 
 | Pieza | Dónde | Qué es |
 |---|---|---|
-| Sistema principal | repo `segurimax-erp` | Backend, frontend y DDL completo (`api-backend/`, `web-frontend/`, `backend-java/`) |
+| Sistema principal | repo `segurimax-erp` | Todo el ERP: bases (`database/`), backend (`backend/`), frontend (`frontend/`) |
 | API de flota | repo `flota-api` | Dominio flota aislado: hexagonal, BD local sintética |
 | Bases de datos | `serlogin_central` y `serlogin_erp` | Central = identidad; ERP = negocio (`flota`, `inventario`, `clientes`...) |
 
@@ -27,7 +27,7 @@ dominio/vehiculo  ──(tú revisas)──►  main de flota-api  ──(tú co
 
 ## 3. Cómo se acopla el código al sistema principal
 
-El backend definitivo del ERP es **Java con Spring Boot** (`backend-java/`: Spring Boot 4.1.1, Java 17, Maven, JDBC + PostgreSQL, paquete base `com.serlogin.api`). Cada dominio de flota llega como un paquete con la forma hexagonal:
+El backend definitivo del ERP es **Java con Spring Boot** (`backend/`: Spring Boot 4.1.1, Java 17, Maven, JDBC + PostgreSQL, paquete base `com.serlogin.api`). Cada dominio de flota llega como un paquete con la forma hexagonal:
 
 ```
 com.serlogin.api.flota.<dominio>/
@@ -36,7 +36,7 @@ com.serlogin.api.flota.<dominio>/
   infrastructure/   adaptadores: controller REST, repositorio en memoria, repositorio JDBC/Postgres
 ```
 
-Al llevarlo a `backend-java/src/main/java/com/serlogin/api/flota/<dominio>/` solo cambian tres cosas, todas en `infrastructure/`:
+Al llevarlo a `backend/flota-api/src/main/java/com/serlogin/api/flota/<dominio>/` solo cambian tres cosas, todas en `infrastructure/`:
 
 1. **Conexión a BD:** el adaptador JDBC usa el `DataSource` de Spring (`spring.datasource.*`) del backend principal. Debe apuntar a la base de negocio `serlogin_erp`; hoy `application.properties` apunta a `serlogin_central`, así que flota necesita su propia fuente de datos.
 2. **Contexto de organización (RLS):** al empezar cada transacción el backend declara quién llama:
@@ -50,14 +50,14 @@ El repositorio en memoria queda solo para pruebas. Cada dominio se copia como ca
 
 ## 4. Base de datos
 
-- El DDL oficial es `api-backend/db/ddl_completo.sql` (v3.3). `flota-api` ya vive en este repositorio y lee ese mismo archivo: no hay copia que sincronizar.
+- El DDL oficial es `database/erp/ddl_completo.sql` (v3.3). `flota-api` ya vive en este repositorio y lee ese mismo archivo: no hay copia que sincronizar.
 - `00_base.sql` y `01_stubs.sql` de `flota-api` **no se llevan** al principal: ahí esas tablas ya existen de verdad.
 - Los cambios de esquema van como migración nueva y numerada; nunca se edita una ya aplicada.
 - Los datos sintéticos (`03_seed_sintetico.sql`) no se llevan a ningún entorno compartido.
 
 ## 5. Frontend
 
-Cada dominio integrado habilita su pantalla en `web-frontend/src/app/(app)/flota/`. Se construye contra la API ya integrada, no contra la de `flota-api`. Orden sugerido: vehículos → conductores → asignaciones → documentos por vencer → alertas.
+Cada dominio integrado habilita su pantalla en `frontend/src/app/(app)/flota/`. Se construye contra la API ya integrada, no contra la de `flota-api`. Orden sugerido: vehículos → conductores → asignaciones → documentos por vencer → alertas.
 
 ## 6. Orden recomendado de dominios
 
@@ -77,9 +77,9 @@ Cada dominio integrado habilita su pantalla en `web-frontend/src/app/(app)/flota
 ## 8. Decisiones tomadas y pendientes
 
 Tomadas:
-- Backend del ERP: **Java + Spring Boot**, en `SISTEMA INVENTARIO/backend-java`.
+- Backend del ERP: **Java + Spring Boot**, en `backend/`.
 - `CONTROL DE ORDENES` es el panel provisional y fuente de datos, no el sistema final.
 
 Pendientes:
-1. Qué se hace con `api-backend/` (Node): su `src` ya no está en el repo (ver el historial) y con Java deja de ser necesario. `api-backend/db` (DDL, RLS, migraciones, plano) sigue siendo la fuente del esquema.
-2. Dónde corre el desarrollo: servidor propio, el de producción aislado, o local (ver `infraestructura-dev/`).
+1. Qué se hace con `api-backend/` (Node): su `src` ya no está en el repo (ver el historial) y con Java deja de ser necesario. `database` (DDL, RLS, migraciones, plano) sigue siendo la fuente del esquema.
+2. Dónde corre el desarrollo: servidor propio, el de producción aislado, o local (ver `infra/`).
