@@ -1,0 +1,20 @@
+node_modules/
+dist/
+build/
+.env
+.env.*
+!.env.example
+*.log
+*.csv
+*.xlsx
+*.dump
+.DS_Store
+Thumbs.db
+target/
+.idea/
+*.iml
+.vscode/
+HELP.md
+
+# documentación en Markdown: no se sube al repo
+*.md
