@@ -1624,7 +1624,8 @@ HAVING coalesce(sum(s.cantidad), 0) < p.stock_min;
 
 CREATE TABLE flota.tipo_vehiculo (
     tipo_vehiculo_id BIGSERIAL PRIMARY KEY,
-    codigo           TEXT NOT NULL,
+    -- en minúscula y sin espacios en los extremos: así 'moto' y 'MOTO' no pueden ser dos tipos
+    codigo           TEXT NOT NULL CONSTRAINT ck_tipo_vehiculo_codigo CHECK (codigo = lower(btrim(codigo)) AND btrim(codigo) <> ''),
     nombre           TEXT NOT NULL,
     categoria        TEXT NOT NULL CONSTRAINT ck_tipo_vehiculo_categoria CHECK (categoria IN
                           ('moto','auto','camioneta','camion','bus','otro')),
@@ -1662,7 +1663,8 @@ CREATE TABLE flota.vehiculo (
     vehiculo_id        BIGSERIAL PRIMARY KEY,
     org_id             BIGINT NOT NULL REFERENCES registry.organizacion(org_id),
     tipo_vehiculo_id   BIGINT NOT NULL REFERENCES flota.tipo_vehiculo(tipo_vehiculo_id),
-    placa              TEXT NOT NULL,
+    -- sin guiones ni espacios y en mayúscula: AAA001, no AAA-001 (así una moto no se registra dos veces)
+    placa              TEXT NOT NULL CONSTRAINT ck_vehiculo_placa CHECK (placa ~ '^[A-Z0-9]+$'),
     numero_unidad      INT,
     color              TEXT,
     marca              TEXT,

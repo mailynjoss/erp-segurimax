@@ -8,7 +8,7 @@
 -- Se carga DESPUÉS de ddl_central.sql y rls_central.sql, como superusuario
 -- (el superusuario se salta RLS; la auditoría registra cada alta):
 --   npm run seed:central
---   o:  docker exec -i serlogin_db psql -U postgres -d serlogin_central < db/seeds/001_central.seed.sql
+--   o:  docker exec -i serlogin_db psql -U postgres -d serlogin_central < central/seeds/001_central.seed.sql
 -- Se corre UNA vez sobre una base vacía: si algo falla, no queda nada a medias.
 -- =====================================================================
 
@@ -63,6 +63,9 @@ SELECT * FROM (VALUES
     ('inventario.kardex',    'Kardex'),
     ('flota.vehiculos',      'Vehículos'),
     ('flota.asignaciones',   'Asignaciones'),
+    ('flota.cooperativas',   'Cooperativas'),
+    ('flota.agencias',       'Agencias'),
+    ('flota.traslados',      'Traslados de vehículos'),
     ('central.usuarios',     'Usuarios'),
     ('central.roles',        'Roles'),
     ('central.orgs',         'Organizaciones')
@@ -90,8 +93,12 @@ SELECT * FROM (VALUES
     ('inventario.ordenes',   'aprobar'),  ('inventario.ordenes',   'exportar'),
     ('inventario.kardex',    'leer'),     ('inventario.kardex',    'exportar'),
     ('flota.vehiculos',      'leer'),     ('flota.vehiculos',      'crear'),     ('flota.vehiculos',      'actualizar'),
+    ('flota.vehiculos',      'eliminar'),
     ('flota.asignaciones',   'leer'),     ('flota.asignaciones',   'crear'),
-    ('central.usuarios',     'leer'),     ('central.usuarios',     'crear'),     ('central.usuarios',     'actualizar'),
+    ('flota.cooperativas',   'leer'),     ('flota.cooperativas',   'crear'),     ('flota.cooperativas',   'actualizar'),
+    ('flota.agencias',       'leer'),     ('flota.agencias',       'crear'),     ('flota.agencias',       'actualizar'),
+    ('flota.traslados',      'leer'),     ('flota.traslados',      'crear'),
+    ('central.usuarios',     'leer'),    ('central.usuarios',     'crear'),     ('central.usuarios',     'actualizar'),
     ('central.roles',        'leer'),     ('central.roles',        'crear'),     ('central.roles',        'actualizar'),
     ('central.orgs',         'leer'),     ('central.orgs',         'crear'),     ('central.orgs',         'actualizar'),
     ('reportes',             'leer'),     ('reportes',             'exportar')
@@ -156,6 +163,36 @@ JOIN central.permiso p ON p.codigo IN (
     'inventario.ordenes:leer', 'inventario.ordenes:crear', 'inventario.ordenes:actualizar',
     'inventario.kardex:leer', 'flota.vehiculos:leer', 'flota.asignaciones:leer', 'reportes:leer')
 WHERE r.nombre = 'Operador';
+
+-- ── Roles globales para quienes consultan la flota de una cooperativa ──
+-- Sin organización (org_id vacío): se le asignan al usuario de cualquier organización. Los permisos siguen siendo
+-- los de su aplicación; la cooperativa de cada usuario la limita la seguridad por fila, no el rol.
+--   Solo lectura : consulta la flota y sus reportes.
+--   Editor       : además corrige datos; nunca registra, traslada ni da de baja vehículos (eso es solo de SERLOGIN).
+INSERT INTO central.rol (org_id, app_id, nombre, descripcion)
+SELECT NULL, a.app_id, v.nombre, v.descripcion
+FROM central.aplicacion a CROSS JOIN (VALUES
+    ('Solo lectura', 'Consulta la flota de su cooperativa y sus reportes; no cambia nada.'),
+    ('Editor',       'Consulta y corrige datos de la flota de su cooperativa; no registra, traslada ni da de baja vehículos.')) AS v(nombre, descripcion)
+WHERE a.codigo = 'serlogin-erp';
+
+INSERT INTO central.rol_permiso (rol_id, permiso_id, app_id)
+SELECT r.rol_id, p.permiso_id, r.app_id
+FROM central.rol r
+JOIN central.permiso p ON p.codigo IN (
+    'flota.cooperativas:leer', 'flota.agencias:leer', 'flota.vehiculos:leer', 'flota.asignaciones:leer',
+    'flota.traslados:leer', 'reportes:leer')
+WHERE r.org_id IS NULL AND r.nombre = 'Solo lectura';
+
+INSERT INTO central.rol_permiso (rol_id, permiso_id, app_id)
+SELECT r.rol_id, p.permiso_id, r.app_id
+FROM central.rol r
+JOIN central.permiso p ON p.codigo IN (
+    'flota.cooperativas:leer', 'flota.agencias:leer', 'flota.vehiculos:leer', 'flota.asignaciones:leer',
+    'flota.traslados:leer', 'reportes:leer',
+    'flota.cooperativas:actualizar', 'flota.agencias:crear', 'flota.agencias:actualizar',
+    'flota.vehiculos:actualizar', 'flota.asignaciones:crear', 'reportes:exportar')
+WHERE r.org_id IS NULL AND r.nombre = 'Editor';
 
 -- ── Usuario administrador inicial ──────────────────────────────────
 -- Contraseña inicial: la que se entregó fuera del repositorio (hash bcrypt, factor 12). Queda marcada debe_cambiar: la API debe obligar a cambiarla en el primer

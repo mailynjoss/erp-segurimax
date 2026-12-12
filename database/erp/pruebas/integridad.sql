@@ -74,8 +74,8 @@ INSERT INTO inventario.bodega(bodega_id,org_id,codigo,nombre,tipo) VALUES (1,1,'
 INSERT INTO inventario.bodega(bodega_id,org_id,codigo,nombre,tipo,responsable_id) VALUES (2,1,'MAL-JUAN','Maleta de Juan','maleta',11);
 INSERT INTO inventario.producto(producto_id,org_id,codigo,nombre) VALUES (1,1,'FIL','Filtro de aceite'),(2,1,'ACE','Aceite 20W50');
 INSERT INTO inventario.proveedor(proveedor_id,org_id,ruc,nombre) VALUES (1,1,'1790000000001','Repuestos SA');
-INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa,km_actuales,traccar_device_id) VALUES (1,1,1,'ABC-123',10000,'77');
-INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa) VALUES (3,2,1,'XYZ-9');
+INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa,km_actuales,traccar_device_id) VALUES (1,1,1,'ABC123',10000,'77');
+INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa) VALUES (3,2,1,'XYZ009');
 INSERT INTO flota.tipo_servicio(tipo_servicio_id,codigo,nombre) VALUES (1,'cambio_aceite','Cambio de aceite');
 INSERT INTO flota.regla_mantenimiento(org_id,tipo_servicio_id,intervalo_km) VALUES (1,1,3000);
 INSERT INTO flota.conductor(conductor_id,org_id,cedula,nombre,licencia_vencimiento) VALUES (1,1,'1300000099','Pedro Chofer',current_date+365);
@@ -89,8 +89,18 @@ GRANT EXECUTE ON FUNCTION prueba.stock(int,int) TO serlogin_app;
 
 
 -- ══ Estructura ═════════════════════════════════════════════════════════
-SELECT prueba.probar('otra placa ABC-123 activa en la misma org', 'rechaza',
-  $q$INSERT INTO flota.vehiculo(org_id,tipo_vehiculo_id,placa) VALUES (1,1,'ABC-123')$q$, 'uq_vehiculo_placa');
+SELECT prueba.probar('otra placa ABC123 activa en la misma org', 'rechaza',
+  $q$INSERT INTO flota.vehiculo(org_id,tipo_vehiculo_id,placa) VALUES (1,1,'ABC123')$q$, 'uq_vehiculo_placa');
+SELECT prueba.probar('placa con guion', 'rechaza',
+  $q$INSERT INTO flota.vehiculo(org_id,tipo_vehiculo_id,placa) VALUES (1,1,'ABC-124')$q$, 'ck_vehiculo_placa');
+SELECT prueba.probar('placa con espacio', 'rechaza',
+  $q$INSERT INTO flota.vehiculo(org_id,tipo_vehiculo_id,placa) VALUES (1,1,'ABC 124')$q$, 'ck_vehiculo_placa');
+SELECT prueba.probar('placa en minúscula', 'rechaza',
+  $q$INSERT INTO flota.vehiculo(org_id,tipo_vehiculo_id,placa) VALUES (1,1,'abc124')$q$, 'ck_vehiculo_placa');
+SELECT prueba.probar('código de tipo de vehículo en mayúscula', 'rechaza',
+  $q$INSERT INTO flota.tipo_vehiculo(codigo,nombre,categoria) VALUES ('MOTO','Moto repetida','moto')$q$, 'ck_tipo_vehiculo_codigo');
+SELECT prueba.probar('código de tipo de vehículo con espacios', 'rechaza',
+  $q$INSERT INTO flota.tipo_vehiculo(codigo,nombre,categoria) VALUES (' moto ','Moto repetida','moto')$q$, 'ck_tipo_vehiculo_codigo');
 SELECT prueba.probar('mismo device Traccar en otra org', 'acepta',
   $q$UPDATE flota.vehiculo SET traccar_device_id='77' WHERE vehiculo_id=3$q$);
 SELECT prueba.probar('evento Traccar 500 en org A', 'acepta',
@@ -219,7 +229,7 @@ SELECT prueba.probar('dar de baja un vehículo con asignación vigente', 'rechaz
 SELECT prueba.probar('dar de baja y reusar la placa', 'acepta',
   $q$UPDATE flota.asignacion_vehiculo SET fecha_fin=current_date WHERE vehiculo_id=1;
      UPDATE flota.vehiculo SET estado='baja', deleted_at=now() WHERE vehiculo_id=1;
-     INSERT INTO flota.vehiculo(org_id,tipo_vehiculo_id,placa,traccar_device_id) VALUES (1,1,'ABC-123','77')$q$);
+     INSERT INTO flota.vehiculo(org_id,tipo_vehiculo_id,placa,traccar_device_id) VALUES (1,1,'ABC123','77')$q$);
 SELECT prueba.probar('usar un vehículo dado de baja', 'rechaza',
   $q$INSERT INTO flota.llenado_combustible(org_id,vehiculo_id,km_actual,galones,costo_total) VALUES (1,1,10800,2,5)$q$, 'dado de baja');
 
@@ -290,7 +300,7 @@ SELECT prueba.comprobar('RLS: A ve solo sus vehículos', $q$SELECT count(*) > 0 
 SELECT prueba.comprobar('RLS: A no ve las alertas de B', $q$SELECT bool_and(org_id = 1) FROM flota.alerta_rastreo$q$);
 SELECT prueba.comprobar('RLS: A no ve los documentos de un vehículo de B', $q$SELECT count(*) = 0 FROM flota.vehiculo_documento$q$);
 SELECT prueba.probar('RLS: A no puede crear un vehículo en B', 'rechaza',
-  $q$INSERT INTO flota.vehiculo(org_id,tipo_vehiculo_id,placa) VALUES (2,1,'HACK-1')$q$, 'row-level security');
+  $q$INSERT INTO flota.vehiculo(org_id,tipo_vehiculo_id,placa) VALUES (2,1,'HACK1')$q$, 'row-level security');
 SELECT prueba.probar('RLS: A no puede colgar un documento a un vehículo de B', 'rechaza',
   $q$INSERT INTO flota.vehiculo_documento(vehiculo_id,tipo_documento_id) VALUES (3,1)$q$, 'row-level security');
 SELECT prueba.comprobar('RLS: A no puede convertirse en plataforma',
@@ -319,7 +329,7 @@ RESET ROLE;
 -- Datos propios de este bloque (se crean como superusuario; RLS no aplica)
 INSERT INTO inventario.categoria(categoria_id,org_id,nombre) VALUES (1,1,'Repuestos');
 -- vehículo propio para odómetro y aceite (el 1 quedó de baja en las pruebas anteriores)
-INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa,modelo,km_actuales) VALUES (20,1,1,'DEF-456','XTZ 125',10600);
+INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa,modelo,km_actuales) VALUES (20,1,1,'DEF456','XTZ 125',10600);
 INSERT INTO flota.mantenimiento_ejecutado(org_id,vehiculo_id,regla_id,km_ejecucion,fecha)
   VALUES (1,20,(SELECT regla_id FROM flota.regla_mantenimiento WHERE org_id=1 AND tipo_servicio_id=1),10600,current_date);
 
@@ -407,8 +417,8 @@ RESET ROLE;
 -- ── v3.3: flota — estados, novedad, agencias, eventos y traslado entre cooperativas ──
 -- Datos propios de este bloque (como superusuario, contexto de la Coop A)
 SELECT set_config('app.org_id','1',true), set_config('app.usuario_id','10',true);
-INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa,km_actuales) VALUES (30,1,1,'TRA-030',5000);
-INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa,km_actuales,traccar_device_id) VALUES (31,1,1,'TRA-031',100,'88');
+INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa,km_actuales) VALUES (30,1,1,'TRA030',5000);
+INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa,km_actuales,traccar_device_id) VALUES (31,1,1,'TRA031',100,'88');
 INSERT INTO flota.odometro(org_id,vehiculo_id,fecha,km,fuente) VALUES (1,30,current_date-10,5200,'manual');
 INSERT INTO flota.agencia(agencia_id,org_id,nombre) VALUES (1,1,'Matriz'),(2,2,'Manta');
 SELECT setval('flota.agencia_agencia_id_seq', 100);
@@ -430,7 +440,7 @@ SELECT prueba.comprobar('novedad: la urgencia por defecto es rutina',
 
 -- placa, propiedad inicial y cooperativa fija
 SELECT prueba.probar('placa: la misma placa activa en otra organización', 'rechaza',
-  $q$INSERT INTO flota.vehiculo(org_id,tipo_vehiculo_id,placa) VALUES (2,1,'TRA-030')$q$, 'uq_vehiculo_placa');
+  $q$INSERT INTO flota.vehiculo(org_id,tipo_vehiculo_id,placa) VALUES (2,1,'TRA030')$q$, 'uq_vehiculo_placa');
 SELECT prueba.comprobar('propiedad: la moto nueva nace con su período abierto desde siempre',
   $q$SELECT desde = '-infinity' AND hasta IS NULL FROM flota.vehiculo_propiedad WHERE vehiculo_id=30 AND org_id=1$q$);
 SELECT prueba.probar('propiedad: cambiar la cooperativa a mano', 'rechaza',
@@ -495,7 +505,7 @@ SELECT set_config('app.org_id', '2', true), set_config('app.usuario_id', '', tru
 SELECT prueba.comprobar('RLS traslado: B, que tuvo la moto, ya no ve su ficha (GPS, km, estado)',
   $q$SELECT count(*) = 0 FROM flota.vehiculo WHERE vehiculo_id=30$q$);
 SELECT prueba.comprobar('RLS traslado: B ve la ficha mínima de la moto que tuvo',
-  $q$SELECT count(*) = 1 AND bool_and(placa = 'TRA-030') FROM flota.v_vehiculo_anterior WHERE vehiculo_id=30$q$);
+  $q$SELECT count(*) = 1 AND bool_and(placa = 'TRA030') FROM flota.v_vehiculo_anterior WHERE vehiculo_id=30$q$);
 SELECT prueba.comprobar('RLS traslado: la ficha mínima no trae GPS, km ni estado',
   $q$SELECT count(*) = 0 FROM information_schema.columns
      WHERE table_schema='flota' AND table_name='v_vehiculo_anterior' AND column_name IN ('gps_lat','gps_lon','km_actuales','estado','traccar_device_id')$q$);
@@ -521,7 +531,7 @@ RESET ROLE;
 -- ── correcciones de la auditoría (migración 013) ───────────────────────
 SELECT set_config('app.org_id','1',true), set_config('app.usuario_id','10',true);
 INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa,km_actuales) VALUES
-  (32,1,1,'TRA-032',100),(33,1,1,'TRA-033',200),(34,1,1,'TRA-034',300);
+  (32,1,1,'TRA032',100),(33,1,1,'TRA033',200),(34,1,1,'TRA034',300);
 INSERT INTO flota.viaje(org_id,vehiculo_id,inicio_at) VALUES (1,32,now()-interval '3 days');
 INSERT INTO flota.novedad(org_id,vehiculo_id,fecha,descripcion) VALUES (1,33,current_date-3,'Cadena suena');
 INSERT INTO flota.odometro(org_id,vehiculo_id,fecha,km,fuente) VALUES (1,33,current_date-10,200,'manual');
@@ -642,7 +652,7 @@ RESET ROLE;
 -- La moto nace como stock de SERLOGIN (org 3) y se traslada a la cooperativa. Como SERLOGIN, sin RLS.
 SELECT set_config('app.org_id','3',true), set_config('app.usuario_id','10',true);
 INSERT INTO flota.vehiculo(vehiculo_id,org_id,tipo_vehiculo_id,placa,km_actuales) VALUES
-  (40,3,1,'STK-040',0), (41,1,1,'BAJ-041',10), (42,1,1,'BAJ-042',10), (43,1,1,'DEV-043',10);
+  (40,3,1,'STK040',0), (41,1,1,'BAJ041',10), (42,1,1,'BAJ042',10), (43,1,1,'DEV043',10);
 
 -- B1: el evento 'traslado' lleva su traslado_id y ningún otro tipo lo lleva
 SELECT prueba.probar('evento: un traslado sin su traslado_id', 'rechaza',
