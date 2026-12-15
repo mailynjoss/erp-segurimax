@@ -210,20 +210,24 @@ SELECT * FROM (VALUES
     ('Vendedor', 'reportes:leer'), ('Vendedor', 'reportes:exportar')
 ) AS v(rol, permiso);
 
+-- Oficial de monitoreo es de SERLOGIN; Técnico y Vendedor son globales (org_id vacío): cada cooperativa tiene su
+-- propio taller e inventario y se los asigna a su gente.
 INSERT INTO central.rol (org_id, app_id, nombre, descripcion)
-SELECT o.org_id, a.app_id, v.nombre, v.descripcion
+SELECT CASE WHEN v.nombre = 'Oficial de monitoreo' THEN o.org_id END, a.app_id, v.nombre, v.descripcion
 FROM central.organizacion o CROSS JOIN central.aplicacion a CROSS JOIN (VALUES
     ('Oficial de monitoreo', 'Consulta motos, cooperativas, asignaciones, traslados, órdenes e historial; no cambia nada.'),
     ('Técnico',              'Crea y completa órdenes de trabajo; recibe los repuestos de su maleta.'),
     ('Vendedor',             'Maneja el inventario: productos, compras, ingresos, egresos y traslados.')) AS v(nombre, descripcion)
 WHERE o.slug = 'serlogin' AND a.codigo = 'serlogin-erp'
-  AND NOT EXISTS (SELECT 1 FROM central.rol r WHERE r.org_id = o.org_id AND r.app_id = a.app_id AND r.nombre = v.nombre);
+  AND NOT EXISTS (SELECT 1 FROM central.rol r WHERE r.app_id = a.app_id AND r.nombre = v.nombre
+                  AND r.org_id IS NOT DISTINCT FROM CASE WHEN v.nombre = 'Oficial de monitoreo' THEN o.org_id END);
 
 INSERT INTO central.rol_permiso (rol_id, permiso_id, app_id)
 SELECT r.rol_id, p.permiso_id, r.app_id
 FROM rol_fase1_permiso g
 JOIN central.rol r ON r.nombre = g.rol
-JOIN central.organizacion o ON o.org_id = r.org_id AND o.slug = 'serlogin'
+ AND r.org_id IS NOT DISTINCT FROM CASE WHEN g.rol = 'Oficial de monitoreo'
+                                        THEN (SELECT org_id FROM central.organizacion WHERE slug = 'serlogin') END
 JOIN central.permiso p ON p.app_id = r.app_id AND p.codigo = g.permiso
 WHERE NOT EXISTS (SELECT 1 FROM central.rol_permiso x WHERE x.rol_id = r.rol_id AND x.permiso_id = p.permiso_id AND x.vigente_hasta IS NULL);
 

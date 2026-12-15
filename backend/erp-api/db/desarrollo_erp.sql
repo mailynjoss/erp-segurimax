@@ -39,7 +39,8 @@ SELECT org_id, 'BP', 'Bodega principal', 'principal' FROM registry.organizacion 
 
 INSERT INTO inventario.bodega (org_id, codigo, nombre, tipo, responsable_id)
 SELECT u.org_id, 'MAL-TEC', 'Maleta del técnico de desarrollo', 'maleta', u.usuario_id
-FROM registry.usuario u WHERE u.email = 'tecnico@desarrollo.test';
+FROM registry.usuario u JOIN registry.organizacion o ON o.org_id = u.org_id AND o.slug = 'serlogin'
+WHERE u.email = 'tecnico@desarrollo.test';
 
 INSERT INTO inventario.producto (org_id, codigo, nombre, categoria_id, marca_id, unidad_medida, stock_min, precio_venta)
 SELECT o.org_id, p.codigo, p.nombre, c.categoria_id, m.marca_id, p.unidad, p.minimo, p.precio
@@ -60,7 +61,8 @@ SELECT org_id, '1390000099001', 'Repuestos Demo S.A.', 'Repuestos Demo' FROM reg
 WITH m AS (
     INSERT INTO inventario.movimiento (org_id, tipo, numero, bodega_destino_id, observacion)
     SELECT b.org_id, 'inventario_inicial', '', b.bodega_id, 'Carga inicial de desarrollo'
-    FROM inventario.bodega b WHERE b.codigo = 'BP'
+    FROM inventario.bodega b JOIN registry.organizacion o ON o.org_id = b.org_id AND o.slug = 'serlogin'
+    WHERE b.codigo = 'BP'
     RETURNING movimiento_id, org_id
 )
 INSERT INTO inventario.movimiento_detalle (movimiento_id, producto_id, cantidad, costo_unitario)
@@ -69,13 +71,13 @@ FROM m JOIN (VALUES ('ACE-20W50', 40, 4.10), ('FIL-ACE-01', 20, 2.30), ('PAS-FRE
             AS v(codigo, cantidad, costo) ON TRUE
 JOIN inventario.producto p ON p.org_id = m.org_id AND p.codigo = v.codigo;
 
-UPDATE inventario.movimiento SET estado = 'confirmado' WHERE tipo = 'inventario_inicial' AND estado = 'borrador';
 
 -- Repuestos a la maleta del técnico: queda "por confirmar" hasta que él la reciba (desde la app o la API).
 WITH m AS (
     INSERT INTO inventario.movimiento (org_id, tipo, numero, bodega_origen_id, bodega_destino_id, observacion)
     SELECT bp.org_id, 'transferencia', '', bp.bodega_id, mal.bodega_id, 'Dotación inicial de la maleta'
     FROM inventario.bodega bp JOIN inventario.bodega mal ON mal.codigo = 'MAL-TEC' AND mal.org_id = bp.org_id
+    JOIN registry.organizacion o ON o.org_id = bp.org_id AND o.slug = 'serlogin'
     WHERE bp.codigo = 'BP'
     RETURNING movimiento_id, org_id
 )
@@ -84,6 +86,59 @@ SELECT m.movimiento_id, p.producto_id, v.cantidad
 FROM m JOIN (VALUES ('ACE-20W50', 10), ('FIL-ACE-01', 5), ('PAS-FRE-01', 2)) AS v(codigo, cantidad) ON TRUE
 JOIN inventario.producto p ON p.org_id = m.org_id AND p.codigo = v.codigo;
 
-UPDATE inventario.movimiento SET estado = 'confirmado' WHERE tipo = 'transferencia' AND estado = 'borrador';
+
+-- ── Taller de la Cooperativa Demo Norte: cada cooperativa tiene su inventario, sus técnicos y sus maletas ──
+INSERT INTO flota.regla_mantenimiento (org_id, tipo_servicio_id, intervalo_km, intervalo_dias)
+SELECT o.org_id, ts.tipo_servicio_id, 3000, 90
+FROM registry.organizacion o, flota.tipo_servicio ts
+WHERE o.slug = 'coop-demo-norte' AND ts.codigo = 'cambio_aceite';
+
+INSERT INTO inventario.categoria (org_id, nombre)
+SELECT o.org_id, c FROM registry.organizacion o, unnest(ARRAY['Lubricantes', 'Filtros', 'Frenos']) AS c
+WHERE o.slug = 'coop-demo-norte';
+
+INSERT INTO inventario.bodega (org_id, codigo, nombre, tipo)
+SELECT org_id, 'BP', 'Bodega Norte', 'principal' FROM registry.organizacion WHERE slug = 'coop-demo-norte';
+
+INSERT INTO inventario.bodega (org_id, codigo, nombre, tipo, responsable_id)
+SELECT u.org_id, 'MAL-TEC', 'Maleta del técnico (Norte)', 'maleta', u.usuario_id
+FROM registry.usuario u JOIN registry.organizacion o ON o.org_id = u.org_id AND o.slug = 'coop-demo-norte'
+WHERE u.email = 'tecnico@desarrollo.test';
+
+INSERT INTO inventario.producto (org_id, codigo, nombre, categoria_id, unidad_medida, stock_min)
+SELECT o.org_id, p.codigo, p.nombre, c.categoria_id, p.unidad, p.minimo
+FROM registry.organizacion o
+JOIN (VALUES ('ACE-20W50', 'Aceite 20W50 1 L', 'Lubricantes', 'litro', 10),
+             ('FIL-ACE-01','Filtro de aceite moto 150', 'Filtros', 'unidad', 5),
+             ('PAS-FRE-01','Pastillas de freno delanteras', 'Frenos', 'juego', 4)) AS p(codigo, nombre, categoria, unidad, minimo) ON TRUE
+JOIN inventario.categoria c ON c.org_id = o.org_id AND c.nombre = p.categoria
+WHERE o.slug = 'coop-demo-norte';
+
+WITH m AS (
+    INSERT INTO inventario.movimiento (org_id, tipo, numero, bodega_destino_id, observacion)
+    SELECT b.org_id, 'inventario_inicial', '', b.bodega_id, 'Carga inicial de desarrollo'
+    FROM inventario.bodega b JOIN registry.organizacion o ON o.org_id = b.org_id AND o.slug = 'coop-demo-norte'
+    WHERE b.codigo = 'BP'
+    RETURNING movimiento_id, org_id
+)
+INSERT INTO inventario.movimiento_detalle (movimiento_id, producto_id, cantidad, costo_unitario)
+SELECT m.movimiento_id, p.producto_id, v.cantidad, v.costo
+FROM m JOIN (VALUES ('ACE-20W50', 30, 4.20), ('FIL-ACE-01', 12, 2.40), ('PAS-FRE-01', 6, 6.10)) AS v(codigo, cantidad, costo) ON TRUE
+JOIN inventario.producto p ON p.org_id = m.org_id AND p.codigo = v.codigo;
+
+WITH m AS (
+    INSERT INTO inventario.movimiento (org_id, tipo, numero, bodega_origen_id, bodega_destino_id, observacion)
+    SELECT bp.org_id, 'transferencia', '', bp.bodega_id, mal.bodega_id, 'Dotación inicial de la maleta'
+    FROM inventario.bodega bp JOIN inventario.bodega mal ON mal.codigo = 'MAL-TEC' AND mal.org_id = bp.org_id
+    JOIN registry.organizacion o ON o.org_id = bp.org_id AND o.slug = 'coop-demo-norte'
+    WHERE bp.codigo = 'BP'
+    RETURNING movimiento_id, org_id
+)
+INSERT INTO inventario.movimiento_detalle (movimiento_id, producto_id, cantidad)
+SELECT m.movimiento_id, p.producto_id, v.cantidad
+FROM m JOIN (VALUES ('ACE-20W50', 8), ('FIL-ACE-01', 4), ('PAS-FRE-01', 2)) AS v(codigo, cantidad) ON TRUE
+JOIN inventario.producto p ON p.org_id = m.org_id AND p.codigo = v.codigo;
+
+UPDATE inventario.movimiento SET estado = 'confirmado' WHERE estado = 'borrador';
 
 COMMIT;

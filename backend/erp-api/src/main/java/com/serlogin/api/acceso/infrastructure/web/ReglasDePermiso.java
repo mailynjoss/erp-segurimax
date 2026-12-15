@@ -89,6 +89,8 @@ public final class ReglasDePermiso {
                 // ── órdenes de trabajo ──
                 .regla("GET", "/api/ordenes/parametros-aceite", "inventario.ordenes:leer")
                 .regla("PUT", "/api/ordenes/parametros-aceite", "inventario.ordenes:aprobar")
+                .regla("GET", "/api/ordenes/historial/**", "inventario.ordenes:leer")
+                .regla("GET", "/api/ordenes/aceite", "inventario.ordenes:leer")
                 .regla("GET", "/api/ordenes/**", "inventario.ordenes:leer")
                 .regla("POST", "/api/ordenes", "inventario.ordenes:crear")
                 .regla("POST", "/api/ordenes/{id}/anular", "inventario.ordenes:aprobar")

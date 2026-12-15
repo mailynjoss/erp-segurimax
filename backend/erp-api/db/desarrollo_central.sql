@@ -18,11 +18,16 @@ INSERT INTO central.credencial (persona_id, hash_password, debe_cambiar)
 SELECT persona_id, crypt('Desarrollo-2026', gen_salt('bf', 10)), FALSE
 FROM central.persona WHERE email LIKE '%@desarrollo.test';
 
--- Cuentas: los cuatro primeros en SERLOGIN; "consulta" en la Cooperativa Demo Norte.
+-- Cuentas: los cuatro primeros en SERLOGIN; "consulta" en la Cooperativa Demo Norte. El técnico y el vendedor
+-- tienen además cuenta en la Cooperativa Demo Norte, que tiene su propio taller e inventario.
 INSERT INTO central.usuario (persona_id, org_id)
 SELECT p.persona_id, o.org_id FROM central.persona p
 JOIN central.organizacion o ON o.slug = CASE WHEN p.email = 'consulta@desarrollo.test' THEN 'coop-demo-norte' ELSE 'serlogin' END
 WHERE p.email LIKE '%@desarrollo.test';
+
+INSERT INTO central.usuario (persona_id, org_id)
+SELECT p.persona_id, o.org_id FROM central.persona p JOIN central.organizacion o ON o.slug = 'coop-demo-norte'
+WHERE p.email IN ('tecnico@desarrollo.test', 'vendedor@desarrollo.test');
 
 INSERT INTO central.usuario_rol (usuario_id, rol_id)
 SELECT u.usuario_id, r.rol_id
