@@ -1,0 +1,6 @@
+target/
+datos/
+*.log
+.env
+.env.*
+!.env.example

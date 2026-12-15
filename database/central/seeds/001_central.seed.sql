@@ -194,6 +194,39 @@ JOIN central.permiso p ON p.codigo IN (
     'flota.vehiculos:actualizar', 'flota.asignaciones:crear', 'reportes:exportar')
 WHERE r.org_id IS NULL AND r.nombre = 'Editor';
 
+-- ── Roles de la Fase 1 (igual que la migración V011) ──────────────
+CREATE TEMP TABLE rol_fase1_permiso ON COMMIT DROP AS
+SELECT * FROM (VALUES
+    ('Oficial de monitoreo', 'flota.vehiculos:leer'), ('Oficial de monitoreo', 'flota.cooperativas:leer'),
+    ('Oficial de monitoreo', 'flota.agencias:leer'), ('Oficial de monitoreo', 'flota.asignaciones:leer'),
+    ('Oficial de monitoreo', 'flota.traslados:leer'), ('Oficial de monitoreo', 'inventario.ordenes:leer'),
+    ('Oficial de monitoreo', 'reportes:leer'),
+    ('Técnico', 'inventario.ordenes:leer'), ('Técnico', 'inventario.ordenes:crear'), ('Técnico', 'inventario.ordenes:actualizar'),
+    ('Técnico', 'inventario.productos:leer'), ('Técnico', 'inventario.traslados:leer'), ('Técnico', 'flota.vehiculos:leer'),
+    ('Vendedor', 'inventario.productos:leer'), ('Vendedor', 'inventario.productos:crear'), ('Vendedor', 'inventario.productos:actualizar'),
+    ('Vendedor', 'inventario.compras:leer'), ('Vendedor', 'inventario.compras:crear'),
+    ('Vendedor', 'inventario.kardex:leer'), ('Vendedor', 'inventario.kardex:exportar'),
+    ('Vendedor', 'inventario.traslados:leer'), ('Vendedor', 'inventario.traslados:crear'),
+    ('Vendedor', 'reportes:leer'), ('Vendedor', 'reportes:exportar')
+) AS v(rol, permiso);
+
+INSERT INTO central.rol (org_id, app_id, nombre, descripcion)
+SELECT o.org_id, a.app_id, v.nombre, v.descripcion
+FROM central.organizacion o CROSS JOIN central.aplicacion a CROSS JOIN (VALUES
+    ('Oficial de monitoreo', 'Consulta motos, cooperativas, asignaciones, traslados, órdenes e historial; no cambia nada.'),
+    ('Técnico',              'Crea y completa órdenes de trabajo; recibe los repuestos de su maleta.'),
+    ('Vendedor',             'Maneja el inventario: productos, compras, ingresos, egresos y traslados.')) AS v(nombre, descripcion)
+WHERE o.slug = 'serlogin' AND a.codigo = 'serlogin-erp'
+  AND NOT EXISTS (SELECT 1 FROM central.rol r WHERE r.org_id = o.org_id AND r.app_id = a.app_id AND r.nombre = v.nombre);
+
+INSERT INTO central.rol_permiso (rol_id, permiso_id, app_id)
+SELECT r.rol_id, p.permiso_id, r.app_id
+FROM rol_fase1_permiso g
+JOIN central.rol r ON r.nombre = g.rol
+JOIN central.organizacion o ON o.org_id = r.org_id AND o.slug = 'serlogin'
+JOIN central.permiso p ON p.app_id = r.app_id AND p.codigo = g.permiso
+WHERE NOT EXISTS (SELECT 1 FROM central.rol_permiso x WHERE x.rol_id = r.rol_id AND x.permiso_id = p.permiso_id AND x.vigente_hasta IS NULL);
+
 -- ── Usuario administrador inicial ──────────────────────────────────
 -- Contraseña inicial: la que se entregó fuera del repositorio (hash bcrypt, factor 12). Queda marcada debe_cambiar: la API debe obligar a cambiarla en el primer
 -- ingreso (app.clave_cambiar).
