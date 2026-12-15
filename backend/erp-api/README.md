@@ -1,11 +1,12 @@
 # erp-api
 
-El motor del ERP SERLOGIN (Etapa 1 de la Fase 1). Es una sola aplicación con cinco módulos. Las reglas del negocio
+El motor del ERP SERLOGIN (Etapa 1 de la Fase 1). Es una sola aplicación con seis módulos. Las reglas del negocio
 viven en la base (triggers, funciones y seguridad por fila): la API las **usa**, no las copia.
 
 | Módulo | Ítem de la cotización | Qué hace |
 |---|---|---|
 | `acceso` | 1.1, 1.2, 1.7 | Login, tokens, permisos por rol; copia la cuenta a `registry` del ERP |
+| `usuarios` | 1.1 | Alta de cuentas con clave temporal, roles, activar y desactivar (solo SERLOGIN) |
 | `flota` | 1.3 | Los dominios de `../flota-api`, compilados desde su carpeta (sin copiarlos) |
 | `inventario` | 1.4 | Productos, bodegas y maletas, proveedores, compras, movimientos y kárdex |
 | `ordenes` | 1.5 | Órdenes de trabajo, historial por moto y control de aceite |

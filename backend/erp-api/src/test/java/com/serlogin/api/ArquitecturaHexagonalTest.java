@@ -54,7 +54,7 @@ class ArquitecturaHexagonalTest {
     @Test
     void cada_modulo_tiene_sus_tres_capas() throws IOException {
         List<String> faltan = new ArrayList<>();
-        for (String modulo : List.of("acceso", "inventario", "ordenes", "archivo")) {
+        for (String modulo : List.of("acceso", "inventario", "ordenes", "archivo", "usuarios")) {
             for (String capa : List.of("domain", "application", "infrastructure")) {
                 if (!Files.isDirectory(FUENTES.resolve(modulo).resolve(capa))) {
                     faltan.add(modulo + "/" + capa);

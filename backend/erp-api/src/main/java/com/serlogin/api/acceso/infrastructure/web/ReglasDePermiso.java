@@ -44,6 +44,12 @@ public final class ReglasDePermiso {
                 .regla("POST", "/api/logout", AUTENTICADO)
                 .regla("GET", "/api/busqueda", AUTENTICADO)   // cada resultado se filtra por sus propios permisos
 
+                // ── usuarios y roles (CENTRAL) ──
+                .regla("GET", "/api/usuarios/**", "central.usuarios:leer")
+                .regla("POST", "/api/usuarios", "central.usuarios:crear")
+                .regla("*", "/api/usuarios/**", "central.usuarios:actualizar")
+                .regla("GET", "/api/roles", "central.roles:leer")
+
                 // ── flota (dominios de flota-api) ──
                 .regla("GET", "/api/flota/tipo-vehiculo/**", AUTENTICADO)
                 .regla("GET", "/api/flota/vehiculo/**", "flota.vehiculos:leer")
