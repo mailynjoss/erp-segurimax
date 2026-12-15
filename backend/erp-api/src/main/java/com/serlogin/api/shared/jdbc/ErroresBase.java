@@ -39,6 +39,11 @@ public final class ErroresBase {
                 break;
             }
         }
+        // Stock insuficiente: la base lo marca como violación de ck_stock_no_negativo, pero es un conflicto de estado.
+        if (sql.getMessage() != null && sql.getMessage().contains("ck_stock_no_negativo")
+                || texto.startsWith("Stock insuficiente")) {
+            return new ConflictException(texto);
+        }
         return switch (sql.getSQLState()) {
             case "P0001", "23505", "23P01" -> new ConflictException(texto);
             case "23514", "23502", "23503", "22P02", "22003", "22001", "22007", "22008" -> new ValidationException(texto);
