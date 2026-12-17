@@ -1,0 +1,176 @@
+<title>Avance SERLOGIN ERP</title>
+<meta name="claude:search" content="Informe de avance y hoja de ruta de un ERP de flota e inventario. Muestra una carretera con los hitos cumplidos y los que faltan, cifras del repositorio, el estado de cada componente, los nueve dominios de la API de flota y las decisiones pendientes. Estilo de reporte de proyecto o roadmap en verde bosque y dorado.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0b1710);--ink:light-dark(#14201a,#e9efe9);--mute:light-dark(#5a6b60,#9db0a3);
+--forest:#1f4d2b;--forest2:light-dark(#eaf2ec,#12291a);--gold:#d4a72c;--gold2:light-dark(#fbf3da,#2a230d);
+--line:light-dark(#dde5df,#22382a);--road:#2b3a31;--pend:light-dark(#c9d3cc,#3a5043)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(36px,6vw,56px)}h2{font-size:clamp(28px,3.6vw,40px);margin-bottom:.4em}h3{font-size:22px}
+p{margin:.4em 0 0;max-width:70ch}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1240px;margin:0 auto}
+.hero{background:var(--forest);color:#fff;margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 3rem)}
+.hero .lead{font-size:clamp(18px,2vw,21px);color:#d9e6dc;max-width:62ch}
+.hero .lead b{color:var(--gold)}
+.meta{font-size:14px;color:#b5cbbb;margin-top:10px}
+.scroll{overflow-x:auto}
+.route{position:relative;min-width:960px;padding:34px 0 8px}
+.road{position:absolute;left:0;right:0;top:118px;height:30px;background:var(--road);border-radius:15px;box-shadow:0 6px 0 rgba(0,0,0,.25)}
+.road::after{content:"";position:absolute;left:14px;right:14px;top:14px;height:3px;background:repeating-linear-gradient(90deg,var(--gold) 0 22px,transparent 22px 40px)}
+.road i{position:absolute;left:0;top:0;bottom:0;background:var(--gold);opacity:.35;border-radius:15px}
+.stops{position:relative;display:grid;grid-template-columns:repeat(10,1fr)}
+.stop{text-align:center;padding:0 4px}
+.stop .d{font-size:13px;color:#b5cbbb;height:20px}
+.pin{width:30px;height:30px;margin:46px auto 0;border-radius:50%;border:4px solid var(--gold);background:var(--gold);position:relative;z-index:1}
+.stop.next .pin{background:var(--forest);border-color:#d9e6dc}
+.stop.now .pin{width:44px;height:44px;margin-top:39px;background:#fff;border:8px solid var(--gold);box-shadow:0 0 0 6px rgba(212,167,44,.3)}
+.stop .t{font-size:14px;font-weight:600;margin-top:18px;line-height:1.25}
+.stop.next .t{color:#c5d6c9;font-weight:500}
+.stop.now .t{color:var(--gold)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;border-top:3px solid var(--forest);border-bottom:1px solid var(--line)}
+.kpi{padding:18px 16px 18px 0}
+.kpi b{display:block;font:700 clamp(36px,4.6vw,52px)/1 "Barlow Condensed",sans-serif;color:var(--forest)}
+:root:not([data-theme=light]) .kpi b{color:light-dark(var(--forest),var(--gold))}
+.kpi span{font-size:14px;color:var(--mute)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:clamp(24px,4vw,56px)}
+.comp{border-top:1px solid var(--line);padding:14px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}
+.comp p{grid-column:1/-1;font-size:15px;color:var(--mute);margin:0}
+.pill{font-size:13px;font-weight:600;padding:3px 10px;border-radius:99px;white-space:nowrap;align-self:start}
+.ok{background:var(--forest);color:#fff}.wip{background:var(--gold);color:#1d1606}.pr{background:var(--pend);color:var(--ink)}
+.doms{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:16px}
+.dom{padding:12px;border-radius:8px;background:var(--forest2);border:2px solid transparent}
+.dom.done{background:var(--forest);color:#fff}
+.dom.half{background:var(--gold2);border-color:var(--gold)}
+.dom small{display:block;font-size:13px;opacity:.8}
+.dom b{font-family:"Barlow Condensed",sans-serif;font-size:20px}
+.legend{font-size:14px;color:var(--mute);margin-top:10px}
+.log{list-style:none;margin:0;padding:0;border-left:3px solid var(--forest);margin-left:6px}
+.log li{position:relative;padding:0 0 18px 22px}
+.log li::before{content:"";position:absolute;left:-9px;top:6px;width:15px;height:15px;border-radius:50%;background:var(--gold);border:3px solid var(--bg)}
+.log time{font-size:14px;font-weight:600;color:var(--mute)}
+.log p{margin:2px 0 0;font-size:15px}
+.phase{border-top:3px solid var(--gold);padding-top:14px}
+.phase ol{margin:10px 0 0;padding-left:1.3em}
+.phase li{margin:6px 0;font-size:15px}
+.phase li em{font-style:normal;color:var(--mute)}
+.ph{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:28px}
+.alt{background:var(--forest2)}
+.risk{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px}
+.risk div{background:var(--bg);padding:16px;border-left:4px solid var(--gold);border-radius:0 6px 6px 0}
+.risk h3{font-size:19px}
+.risk p{font-size:15px;color:var(--mute)}
+code{font-size:.9em;overflow-wrap:anywhere}
+footer{font-size:13px;color:var(--mute)}
+</style>
+
+<section class="band hero"><div class="in">
+<h1>SERLOGIN ERP: la base está lista, la API de flota va a mitad de camino</h1>
+<p class="lead">La base de datos <b>v3.3</b> está vigente con 16 migraciones y RLS por cooperativa. La API de flota ya expone <b>vehículo, tipo, cooperativa y agencia</b>; faltan 7 dominios, la autenticación real y conectar el frontend.</p>
+<p class="meta">Corte al 17/12/2026 · Fuente: repositorio <code>segurimax-erp</code>, rama main (último cambio 12/12/2026)</p>
+<div class="scroll" style="margin-top:20px"><div class="route">
+<div class="road"><i style="width:59%"></i></div>
+<div class="stops" id="stops"></div>
+</div></div>
+</div></section>
+
+<section class="band"><div class="in">
+<div class="kpis" id="kpis"></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="in grid2">
+<div>
+<h2>Estado por componente</h2>
+<div id="comps"></div>
+</div>
+<div>
+<h2>API de flota: 9 dominios</h2>
+<p>Se construyen en orden, uno por rama <code>dominio/&lt;nombre&gt;</code>, con dominio, casos de uso, repositorio en memoria y luego Postgres y HTTP.</p>
+<div class="doms" id="doms"></div>
+<p class="legend">Verde: hecho por HTTP y Postgres · Dorado: a medias · Claro: por empezar. Cooperativa se sumó como dominio de apoyo.</p>
+</div>
+</div></section>
+
+<section class="band alt"><div class="in">
+<h2>Ruta: lo que sigue</h2>
+<p>Ordenada según <code>backend/flota-api/docs/TICKETS.md</code> y los pendientes de la documentación. Regla de trabajo: la base va primero.</p>
+<div class="ph" id="phases" style="margin-top:22px"></div>
+</div></section>
+
+<section class="band"><div class="in grid2">
+<div>
+<h2>Bitácora de hitos</h2>
+<ol class="log" id="log"></ol>
+</div>
+<div>
+<h2>Riesgos y decisiones abiertas</h2>
+<div class="risk" id="risks"></div>
+</div>
+</div></section>
+
+<footer class="band" style="padding-top:0"><div class="in">Cifras contadas en el repositorio: commits en main, sentencias <code>CREATE TABLE</code> de cada DDL, archivos de migración y clases Java. No incluye trabajo en ramas sin integrar ni en el repositorio del pasante.</div></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const stops=[
+["sep 2026","Dos bases: central y ERP (v3.0)"],
+["oct 2026","Gestión mensual de flota e inventario (v3.1)"],
+["17 nov","Esquema órdenes (v3.2) y esqueleto Java"],
+["24 nov","Vehículo y tipo de vehículo por HTTP"],
+["27 nov","Flota v3.3: cooperativas, agencias, traslados"],
+["12 dic","Monorepo, placa normalizada, roles V010",1],
+["ene 2027","Cerrar flota: asignación, eventos, traslado",2],
+["feb 2027","Novedad, mantenimiento, conductor",2],
+["mar 2027","Login real con central y frontend conectado",2],
+["abr 2027","Rastreo Traccar y paso a producción",2]];
+$('stops').innerHTML=stops.map(s=>`<div class="stop ${s[2]==1?'now':s[2]==2?'next':''}"><div class="d">${s[0]}</div><div class="pin"></div><div class="t">${s[1]}${s[2]==1?'<br>Hoy':''}</div></div>`).join('');
+
+const kpis=[["62","commits en main"],["72","tablas en serlogin_erp"],["35","tablas en serlogin_central"],["9","esquemas de negocio"],["26","migraciones (16 ERP, 10 central)"],["25","clases de prueba en flota-api"],["8","pantallas en el prototipo web"]];
+$('kpis').innerHTML=kpis.map(k=>`<div class="kpi"><b>${k[0]}</b><span>${k[1]}</span></div>`).join('');
+
+const comps=[
+["Base serlogin_erp v3.3","ok","Vigente","Fuente de verdad: 9 esquemas (flota, inventario, órdenes, incidentes, clientes, comercial…), RLS por organización, claves compuestas y pruebas de integridad. Migraciones 001 a 016."],
+["Base serlogin_central","wip","Por probar","Identidad, roles y sesión con migraciones V001 a V010 y su reversa. La V010 (roles Solo lectura y Editor) falta probarla en Docker."],
+["API flota-api (Java 17, Spring Boot)","wip","En construcción","Arquitectura hexagonal. Endpoints de vehículo, tipo de vehículo, cooperativa (alta, suspender, reactivar, baja) y agencia. Quién actúa se simula: aún no hay login real."],
+["Frontend Next.js 16","pr","Prototipo","Pantallas de inventario, compras, traslados, kardex, órdenes y usuarios. El backend Node que las atendía se retiró: hoy no tiene API compatible."],
+["Servidor de desarrollo","pr","Documentado","Gitea, Postgres y Caddy listos en infra/ para un VPS; falta decidir dónde corre."],
+["Documentación y planos","ok","Al día","Planos de ambas bases en HTML, Word y PDF, generados desde el DDL; historial de versiones y guía de integración."]];
+$('comps').innerHTML=comps.map(c=>`<div class="comp"><h3>${c[0]}</h3><span class="pill ${c[1]}">${c[2]}</span><p>${c[3]}</p></div>`).join('');
+
+const doms=[["1","Vehículo","done","Registrar, km, estado, baja"],["2","Agencia y asignación","half","Agencia hecha; falta asignación"],["3","Evento y traslado","","Usa trasladar_vehiculo()"],["4","Novedad","","Requiere cambio de esquema"],["5","Mantenimiento","","Reglas, aceite, llantas"],["6","Conductor","","Cédula única por org."],["7","Documentos","","Vigente / por vencer"],["8","Operación","","Odómetro, combustible, viaje"],["9","Rastreo Traccar","","Adaptador simulado"],["+","Cooperativa","done","Solo SERLOGIN la gestiona"]];
+$('doms').innerHTML=doms.map(d=>`<div class="dom ${d[2]}"><small>Dominio ${d[0]}</small><b>${d[1]}</b><small>${d[3]}</small></div>`).join('');
+
+const phases=[
+["1. Cerrar lo abierto",["Probar la migración V010 de central en Docker","Asignación de vehículo a agencia y conductor <em>(completa el dominio 2)</em>","Eventos y traslado entre cooperativas <em>(dominio 3)</em>"]],
+["2. Completar flota",["Ajustar el esquema de novedad: correlativo NOV-0001, auditoría, cierre con orden","Novedad, mantenimiento, conductor y documentos <em>(dominios 4 a 7)</em>","Operación: odómetro, combustible y viajes <em>(dominio 8)</em>"]],
+["3. Identidad y pantallas",["Login OIDC sobre serlogin_central y cambiar el contexto simulado por el real","Sincronizar registry entre central y ERP con un job de control","Conectar el frontend a la API Java"]],
+["4. Resto del negocio",["Rastreo con Traccar <em>(dominio 9)</em>","APIs de inventario, órdenes, incidentes y comercial","Servidor de desarrollo y paso a producción"]]];
+$('phases').innerHTML=phases.map(p=>`<div class="phase"><h3>${p[0]}</h3><ol>${p[1].map(x=>`<li>${x}</li>`).join('')}</ol></div>`).join('');
+
+const log=[
+["23/09/2026","Primer commit: DDL de dos bases (central y negocio), backend y frontend."],
+["12/10/2026","DDL v3.1: gestión mensual de flota e inventario."],
+["17/11/2026","Esquema órdenes (v3.2, migración 011), repositorio flota-api y esqueleto Maven."],
+["19 al 24/11/2026","Vehículo y tipo de vehículo; la persistencia pasa de JDBC a JPA."],
+["24 al 27/11/2026","Flota v3.3: cooperativa, agencia, traslado y bitácora (migraciones 012 a 015). Cooperativa y agencia por HTTP."],
+["02 y 03/12/2026","README del ERP, índice de documentos, guía de la base e historial de versiones."],
+["12/12/2026","PR 1 a 3: monorepo con flota-api, reorganización de carpetas, placa normalizada (016) y roles V010."]];
+$('log').innerHTML=log.map(l=>`<li><time>${l[0]}</time><p>${l[1]}</p></li>`).join('');
+
+const risks=[
+["Sin login real","La API simula quién actúa. Hasta conectar central, nada puede salir a usuarios."],
+["Frontend sin API","El prototipo apunta a un backend Node retirado; necesita la API Java o una compatible."],
+["Réplica registry","Si un usuario creado en central no se replica, el ERP no lo conoce. Falta un job que lo vigile."],
+["Dos repos de flota-api","El pasante trabaja en otro repositorio y entra por git subtree; exige disciplina en cada integración."],
+["Decisiones pendientes","Qué hacer con api-backend (Node) y dónde corre el desarrollo: VPS propio, producción aislada o local."],
+["Fuera de alcance aún","RRHH (empleado_id sin tabla) y archivos XML/RIDE del SRI, que hoy quedan como URL."]];
+$('risks').innerHTML=risks.map(r=>`<div><h3>${r[0]}</h3><p>${r[1]}</p></div>`).join('');
+}
+</script>
