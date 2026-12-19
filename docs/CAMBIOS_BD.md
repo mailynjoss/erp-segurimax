@@ -22,6 +22,7 @@ La versión vigente es la **3.3**. Cada cambio de esquema tiene su migración en
 - **Bitácora:** `vehiculo_evento` solo admite altas. La baja de una moto escribe su evento `baja` con un trigger.
 - `novedad` exige `vehiculo_id`, y su urgencia es `emergencia` o `rutina`.
 - **Placa y tipo normalizados (migración `016`, 12/12/2026):** la placa se guarda sin guiones ni espacios y en mayúscula (`AAA001`), y el código del tipo de vehículo en minúscula (`moto`). Dos restricciones lo exigen: `ck_vehiculo_placa` y `ck_tipo_vehiculo_codigo`.
+- **Roles de central (`V010`, 12/12/2026):** permisos nuevos de `flota.cooperativas`, `flota.agencias` y `flota.traslados`, y los roles globales **Solo lectura** (6 permisos) y **Editor** (12). Probada: sobre una base con datos, su reversa `U010` y una base nueva con el seed quedan iguales.
 
 ## 3.2 en detalle
 

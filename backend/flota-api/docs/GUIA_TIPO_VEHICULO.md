@@ -59,7 +59,7 @@ Una regla no está lista hasta que tiene su prueba. Nombres sugeridos, en el est
 | R4 | La categoría es obligatoria | `crear_sin_categoria_lanza_error` |
 | R5 | La categoría solo puede ser una de las 6 del DDL; se puede obtener desde texto sin distinguir mayúsculas (`"Moto"` → `MOTO`) y un valor desconocido falla | `categoria_desde_texto_valido`, `categoria_desde_texto_desconocido_lanza_error` |
 | R6 | Un tipo nuevo nace activo | `crear_con_datos_validos_nace_activo` |
-| R7 | Se puede desactivar y volver a activar; hacerlo dos veces no falla | `desactivar_marca_inactivo`, `activar_marca_activo` |
+| R7 | Se puede desactivar y volver a activar; desactivar uno ya inactivo, o activar uno ya activo, falla (400), igual que Agencia y Vehículo | `desactivar_marca_inactivo`, `activar_marca_activo`, `desactivar_un_tipo_ya_inactivo_lanza_error`, `activar_un_tipo_ya_activo_lanza_error` |
 | R8 | El código es único (esta es de **casos de uso**: necesita el repositorio) | `crear_con_codigo_repetido_lanza_error`, en una prueba de application |
 
 R1 a R7 son del dominio y van en `TipoVehiculoTest` (el validador pide **al menos 8 pruebas** ahí). R8 va en su propia prueba de aplicación.

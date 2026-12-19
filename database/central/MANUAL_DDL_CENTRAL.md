@@ -180,7 +180,7 @@ Las funciones `SECURITY DEFINER` (con `search_path` fijo) son la «puerta» para
 
 ## 9. Cómo se mantiene
 
-- Base nueva: `npm run migrar:central` (aplica `V001…V007`), luego `npm run seed:central`.
+- Base nueva: `npm run migrar:central` (aplica `V001…V010`), luego `npm run seed:central`. `V010` no cambia la estructura: agrega los permisos de cooperativas, agencias y traslados y los roles globales **Solo lectura** y **Editor** (el seed ya los trae; en una base con datos se aplica con `migrar:central`; su reversa `U010` los quita).
 - `migrar.js`: `estado`, `subir [--hasta N]`, `revertir [--cantidad N]`. Guarda la huella de cada migración aplicada; si un archivo aplicado se edita, se detiene. Toda `V` tiene su `U`.
 - Regla: **un archivo aplicado no se edita**. Un cambio nuevo = `V008` + `U008`, y se actualiza `ddl_central.sql`/`rls_central.sql` para que sigan reflejando el estado final.
 - Verificación de equivalencia (la que se hizo): cargar `V001…V007` en una base y `ddl+rls` en otra, `pg_dump -s` de ambas y comparar.

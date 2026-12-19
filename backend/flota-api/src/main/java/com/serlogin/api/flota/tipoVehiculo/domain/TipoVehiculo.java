@@ -3,6 +3,8 @@ package com.serlogin.api.flota.tipoVehiculo.domain;
 import com.serlogin.api.flota.shared.domain.catalog.vehiculo.CategoriaVehiculo;
 import com.serlogin.api.flota.tipoVehiculo.domain.exceptions.TipoVehiculoInvalidException;
 
+import java.util.Locale;
+
 public class TipoVehiculo {
     private final Long tipoVehiculoId;
     private final String codigo;
@@ -38,7 +40,7 @@ public class TipoVehiculo {
 
         this.tipoVehiculoId = tipoVehiculoId;
         // El catálogo oficial guarda los códigos en minúscula ('moto', 'auto'…): es el contrato con la base.
-        this.codigo = codigo.trim().toLowerCase();
+        this.codigo = codigo.trim().toLowerCase(Locale.ROOT);
         this.nombre = nombre.trim();
         this.categoria = categoria;
         this.activo = activo;
